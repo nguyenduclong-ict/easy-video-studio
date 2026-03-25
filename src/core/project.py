@@ -1,50 +1,185 @@
+from __future__ import annotations
+
 import json
+import os
+import re
+import unicodedata
+from datetime import datetime, timezone
+from typing import Any, Dict, List
+from uuid import uuid4
+
 from src.core.element import Element
-from typing import List, Dict, Any
+from src.core.env import PROJECTS_DIR, RECENT_PROJECTS_PATH
+
+
+def _slugify_name(name: str) -> str:
+    normalized = (
+        unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    )
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", normalized).strip("-").lower()
+    return slug or "du-an-moi"
+
+
+def _normalize_path(path: str) -> str:
+    if not path:
+        return path
+    return os.path.normpath(os.path.abspath(path))
+
+
+def _ensure_project_payload(data: Dict[str, Any]) -> Dict[str, Any]:
+    elements_data = data.get("elements", [])
+    validated_elements = []
+    for el in elements_data:
+        el_obj = Element(**el)
+        validated_elements.append(el_obj.model_dump(exclude_none=True))
+
+    payload = {
+        **data,
+        "elements": validated_elements,
+    }
+    payload.pop("sourceVideo", None)
+    payload.pop("sourceVideoPath", None)
+    return payload
+
+
+def _read_recent_projects() -> List[Dict[str, Any]]:
+    if not os.path.exists(RECENT_PROJECTS_PATH):
+        return []
+    try:
+        with open(RECENT_PROJECTS_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _write_recent_projects(items: List[Dict[str, Any]]) -> None:
+    os.makedirs(os.path.dirname(RECENT_PROJECTS_PATH), exist_ok=True)
+    with open(RECENT_PROJECTS_PATH, "w", encoding="utf-8") as f:
+        json.dump(items, f, ensure_ascii=False, indent=2)
+
 
 def save_project(path: str, data: Dict[str, Any]):
-    """
-    Lưu dữ liệu project ra file JSON. 
-    Kiểm tra kiểu dữ liệu với Pydantic (thông qua validation Element).
-    """
     try:
-        # Validate elements (chỉ cần đảm bảo đúng type, ko bắt lỗi throw crash frontend)
-        elements_data = data.get("elements", [])
-        validated_elements = []
-        for el in elements_data:
-            el_obj = Element(**el)
-            # Pydantic validates and coerces values correctly
-            validated_elements.append(el_obj.model_dump(exclude_none=True))
-            
-        final_data = {
-            **data,
-            "elements": validated_elements
-        }
-            
-        with open(path, 'w', encoding='utf-8') as f:
+        final_data = _ensure_project_payload(data)
+        parent_dir = os.path.dirname(path)
+        if parent_dir:
+            os.makedirs(parent_dir, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(final_data, f, ensure_ascii=False, indent=2)
-            
         return {"success": True, "path": path}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
 
 def load_project(path: str):
-    """
-    Tải và trả về dữ liệu project từ file JSON.
-    """
     try:
-        with open(path, 'r', encoding='utf-8') as f:
+        with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-            
-        # Optional validation for parsed project
-        elements_data = data.get("elements", [])
-        validated_elements = []
-        for el in elements_data:
-            el_obj = Element(**el)
-            validated_elements.append(el_obj.model_dump(exclude_none=True))
-            
-        data["elements"] = validated_elements
-            
-        return {"success": True, "data": data}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+
+        final_data = _ensure_project_payload(data)
+        return {"success": True, "data": final_data}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+def _build_recent_entry(
+    project_data: Dict[str, Any], project_file_path: str
+) -> Dict[str, Any]:
+    normalized_project_file_path = _normalize_path(project_file_path)
+    normalized_project_path = _normalize_path(
+        project_data.get("path") or os.path.dirname(normalized_project_file_path)
+    )
+    return {
+        "id": project_data.get("id") or f"proj-{uuid4().hex[:10]}",
+        "name": project_data.get("name") or "Dự án mới",
+        "path": normalized_project_path,
+        "projectFilePath": normalized_project_file_path,
+        "lastOpenedAt": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def register_recent_project(project_data: Dict[str, Any], project_file_path: str):
+    try:
+        entry = _build_recent_entry(project_data, project_file_path)
+        recent = _read_recent_projects()
+        normalized_entry_file = _normalize_path(entry["projectFilePath"])
+        normalized_entry_dir = _normalize_path(entry["path"])
+        deduped = [
+            item
+            for item in recent
+            if _normalize_path(item.get("projectFilePath", "")) != normalized_entry_file
+            and _normalize_path(item.get("path", "")) != normalized_entry_dir
+        ]
+        deduped.insert(0, entry)
+        _write_recent_projects(deduped[:20])
+        return {"success": True, "data": entry}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+def list_recent_projects():
+    try:
+        return {"success": True, "data": _read_recent_projects()}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+def create_project(name: str, base_path: str, aspect_ratio: str = "9:16"):
+    try:
+        project_name = (name or "").strip() or "Dự án mới"
+        root_path = (base_path or "").strip() or PROJECTS_DIR
+        os.makedirs(root_path, exist_ok=True)
+
+        slug = _slugify_name(project_name)
+        project_dir = os.path.join(root_path, slug)
+        suffix = 2
+        while os.path.exists(project_dir):
+            project_dir = os.path.join(root_path, f"{slug}-{suffix}")
+            suffix += 1
+        os.makedirs(project_dir, exist_ok=False)
+
+        payload = {
+            "id": f"proj-{uuid4().hex[:10]}",
+            "name": project_name,
+            "path": project_dir,
+            "script": "",
+            "aspectRatio": aspect_ratio or "9:16",
+            "elements": [],
+        }
+
+        project_file_path = os.path.join(project_dir, "project.json")
+        save_result = save_project(project_file_path, payload)
+        if not save_result.get("success"):
+            return save_result
+
+        recent_result = register_recent_project(payload, project_file_path)
+        recent_entry = recent_result.get("data") if recent_result.get("success") else _build_recent_entry(payload, project_file_path)
+        return {
+            "success": True,
+            "data": payload,
+            "projectFilePath": project_file_path,
+            "recentEntry": recent_entry,
+            "warning": recent_result.get("error") if not recent_result.get("success") else None,
+        }
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+
+def load_project_from_path(path: str):
+    try:
+        target = path
+        if os.path.isdir(target):
+            target = os.path.join(target, "project.json")
+
+        result = load_project(target)
+        if not result.get("success"):
+            return result
+
+        data = result["data"]
+        if not data.get("path"):
+            data["path"] = os.path.dirname(target)
+        register_recent_project(data, target)
+        return {"success": True, "data": data, "projectFilePath": target}
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}

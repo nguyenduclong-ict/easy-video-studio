@@ -1,26 +1,31 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { pyApi } from "./api";
-
-// Layer 1 - Types & Constants
-import { Project, ProjectElement, RecentProject } from "./types";
 import { generateId } from "./constants";
-
-// Layer 3 - Components
-import WelcomeScreen from "./components/WelcomeScreen";
+import AIStudioModal from "./components/AIStudioModal";
 import AppHeader from "./components/AppHeader";
 import LeftSidebar from "./components/LeftSidebar";
 import PreviewPanel from "./components/PreviewPanel";
 import PropertyInspector from "./components/PropertyInspector";
-import Timeline from "./components/Timeline";
 import SettingsModal from "./components/SettingsModal";
-import AIStudioModal from "./components/AIStudioModal";
-
-// Layer 4 - Hooks
+import Timeline from "./components/Timeline";
+import WelcomeScreen from "./components/WelcomeScreen";
 import { useTimeline } from "./hooks/useTimeline";
+import type {
+  AISuggestion,
+  FeatureConfig,
+  Project,
+  ProjectElement,
+  ProviderConfig,
+  RecentProject,
+} from "./types";
+
+const emptyFeatureConfig = (): FeatureConfig => ({
+  imageSearch: { providerId: "", model: "" },
+  musicSearch: { providerId: "", model: "" },
+});
 
 const App = () => {
-  // --- UI & State ---
   const [leftSidebarTab, setLeftSidebarTab] = useState("script");
   const [libraryFilter, setLibraryFilter] = useState("image");
   const [isPlaying, setIsPlaying] = useState(false);
@@ -28,7 +33,6 @@ const App = () => {
   const [duration] = useState(60);
   const [aspectRatio, setAspectRatio] = useState("9:16");
 
-  // Selection States
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionBox, setSelectionBox] = useState<{
     x1: number;
@@ -43,67 +47,189 @@ const App = () => {
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
   const [aiGenConfig, setAiGenConfig] = useState({ targetDuration: 30 });
-
-  // Local Config State
   const [audioGenParams, setAudioGenParams] = useState({
     voice: "vi-VN-HoaiMyNeural",
     speed: "1",
     pitch: 0,
   });
-
   const [captionParams, setCaptionParams] = useState({
     language: "vi-VN",
   });
 
-  // --- Refs & Interactions ---
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
-  const [activeInteraction, setActiveInteraction] = useState(null);
+  const [activeInteraction, setActiveInteraction] = useState<string | null>(null);
   const [draftElement, setDraftElement] = useState<ProjectElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // --- Configuration ---
-  const [providers, setProviders] = useState([
-    {
-      id: "p1",
-      name: "Google AI Default",
-      type: "googleai",
-      models: ["gemini-2.5-flash-preview-09-2025", "gemini-1.5-pro"],
-      apiKeys: "KEY_1\nKEY_2",
-      endpoint: "",
-    },
-    {
-      id: "p2",
-      name: "OpenAI Production",
-      type: "openai",
-      models: ["gpt-4o", "gpt-4o-mini"],
-      apiKeys: "",
-      endpoint: "",
-    },
-  ]);
-
-  const [featureConfig, setFeatureConfig] = useState({
-    imageSearch: {
-      providerId: "p1",
-      model: "gemini-2.5-flash-preview-09-2025",
-    },
-    musicSearch: {
-      providerId: "p1",
-      model: "gemini-2.5-flash-preview-09-2025",
-    },
-  });
-
+  const [providers, setProviders] = useState<ProviderConfig[]>([]);
+  const [featureConfig, setFeatureConfig] = useState<FeatureConfig>(
+    emptyFeatureConfig(),
+  );
   const [project, setProject] = useState<Project | null>(null);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState("idle");
   const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
-
   const [newProjectName, setNewProjectName] = useState("Dự án mới");
   const [newProjectPath, setNewProjectPath] = useState("C:/EasyVideoProjects/");
   const [newProjectRatio, setNewProjectRatio] = useState("9:16");
+  const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<AISuggestion[]>([]);
+  const [reviewTask, setReviewTask] = useState<"image" | "audio" | null>(null);
+  const [aiTaskError, setAiTaskError] = useState<string | null>(null);
+  const [isPreviewMuted, setIsPreviewMuted] = useState(false);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const autoSaveSnapshotRef = useRef<string>("");
+  const hasLoadedSettingsRef = useRef(false);
+  const settingsSnapshotRef = useRef<string>("");
 
-  // --- Hook: Timeline Logic ---
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+    const maxAttempts = 40;
+
+    async function loadSettings() {
+      const res = await pyApi.getSettings();
+      if (!cancelled && res.success && res.data) {
+        const nextProviders = res.data.providers ?? [];
+        const nextFeatureConfig = res.data.featureConfig ?? emptyFeatureConfig();
+        setProviders(nextProviders);
+        setFeatureConfig(nextFeatureConfig);
+        hasLoadedSettingsRef.current = true;
+        settingsSnapshotRef.current = JSON.stringify({
+          providers: nextProviders,
+          featureConfig: nextFeatureConfig,
+        });
+        return;
+      }
+
+      if (cancelled || attempts >= maxAttempts) {
+        return;
+      }
+
+      attempts += 1;
+      timer = window.setTimeout(() => {
+        void loadSettings();
+      }, 250);
+    }
+
+    const onBridgeReady = () => {
+      attempts = 0;
+      void loadSettings();
+    };
+
+    void loadSettings();
+    window.addEventListener("pywebviewready", onBridgeReady);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pywebviewready", onBridgeReady);
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    setFeatureConfig((prev) => {
+      let changed = false;
+      const next: FeatureConfig = { ...prev };
+
+      (Object.keys(prev) as Array<keyof FeatureConfig>).forEach((key) => {
+        const current = prev[key];
+        const provider = providers.find((item) => item.id === current.providerId);
+        if (!provider) {
+          if (current.providerId || current.model) {
+            next[key] = { providerId: "", model: "" };
+            changed = true;
+          }
+          return;
+        }
+
+        if (current.model && !provider.models.includes(current.model)) {
+          next[key] = { ...current, model: "" };
+          changed = true;
+        }
+      });
+
+      return changed ? next : prev;
+    });
+  }, [providers]);
+
+  useEffect(() => {
+    if (!hasLoadedSettingsRef.current) return;
+    const snapshot = JSON.stringify({ providers, featureConfig });
+    if (snapshot === settingsSnapshotRef.current) return;
+
+    void (async () => {
+      const res = await pyApi.saveSettings({ providers, featureConfig });
+      if (res.success) {
+        settingsSnapshotRef.current = snapshot;
+      }
+    })();
+  }, [providers, featureConfig]);
+
+  async function refreshRecentProjects() {
+    try {
+      const res = await pyApi.listRecentProjects();
+      if (res.success && res.data) {
+        setRecentProjects(res.data);
+        return true;
+      }
+    } catch {
+      // Ignore bridge race errors and let caller retry.
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+    const maxAttempts = 40;
+
+    const tryLoadRecent = async () => {
+      if (cancelled) return;
+      if (!pyApi.isReady()) {
+        if (attempts >= maxAttempts) return;
+        attempts += 1;
+        timer = window.setTimeout(() => {
+          void tryLoadRecent();
+        }, 250);
+        return;
+      }
+      const ok = await refreshRecentProjects();
+      if (!ok && attempts < maxAttempts) {
+        attempts += 1;
+        timer = window.setTimeout(() => {
+          void tryLoadRecent();
+        }, 250);
+      }
+    };
+
+    const onBridgeReady = () => {
+      void refreshRecentProjects();
+    };
+
+    void tryLoadRecent();
+    window.addEventListener("pywebviewready", onBridgeReady);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pywebviewready", onBridgeReady);
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!project) {
+      void refreshRecentProjects();
+    }
+  }, [project]);
+
   const {
     handleRulerMouseDown,
     handleInteractionStart,
@@ -124,43 +250,60 @@ const App = () => {
     draftElement,
   });
 
-  // =============================================================================
-  // HANDLERS
-  // =============================================================================
-
-  const handleStartNewProject = () => {
-    setProject({
-      id: generateId("proj"),
-      name: newProjectName,
-      path: newProjectPath,
-      script: "Xin chào! Đây là kịch bản video của bạn.",
-      sourceVideo: "",
-      elements: [
-        {
-          id: "m-default",
-          type: "audio" as const,
-          subType: "bgm",
-          name: "Lofi Chill.mp3",
-          start: 0,
-          end: 60,
-          volume: 30,
-        },
-      ],
-    });
-    setAspectRatio(newProjectRatio);
-    setIsNewProjectModalOpen(false);
+  const handleBrowseProjectDirectory = async () => {
+    const res = await pyApi.selectProjectDirectory();
+    if (!res.success) {
+      if (res.error && res.error !== "Cancelled") {
+        alert(res.error);
+      }
+      return;
+    }
+    if (res.path) {
+      setNewProjectPath(res.path);
+    }
   };
 
-  const openRecentProject = (projData: RecentProject) => {
-    setProject({
-      id: projData.id || generateId("proj"),
-      name: projData.name,
-      path: projData.path,
-      script: "Dữ liệu được tải từ dự án cũ...",
-      sourceVideo: "",
-      elements: [],
-    });
-    setAspectRatio("9:16");
+  const handleStartNewProject = async () => {
+    setIsCreatingProject(true);
+    try {
+      const res = await pyApi.createProject(
+        newProjectName,
+        newProjectPath,
+        newProjectRatio,
+      );
+      if (!res.success || !res.data) {
+        alert(res.error ?? "Không thể tạo dự án.");
+        return;
+      }
+      setProject(res.data);
+      setAspectRatio(res.data.aspectRatio ?? newProjectRatio);
+      if (res.recentEntry) {
+        setRecentProjects((prev) => [
+          res.recentEntry as RecentProject,
+          ...prev.filter(
+            (item) =>
+              item.projectFilePath !== res.recentEntry?.projectFilePath &&
+              item.path !== res.recentEntry?.path,
+          ),
+        ]);
+      }
+      setIsNewProjectModalOpen(false);
+      await refreshRecentProjects();
+    } finally {
+      setIsCreatingProject(false);
+    }
+  };
+
+  const openRecentProject = async (projData: RecentProject) => {
+    const targetPath = projData.projectFilePath ?? projData.path;
+    const res = await pyApi.loadProjectFromPath(targetPath);
+    if (!res.success || !res.data) {
+      alert(res.error ?? "Không thể mở dự án.");
+      return;
+    }
+    setProject(res.data);
+    setAspectRatio(res.data.aspectRatio ?? "9:16");
+    await refreshRecentProjects();
   };
 
   const closeProject = () => {
@@ -168,14 +311,15 @@ const App = () => {
     setProject(null);
     setSelectedIds([]);
     setCurrentTime(0);
+    void refreshRecentProjects();
   };
 
-  const handleOpenFolder = () => {
+  const handleOpenFolder = async () => {
     setIsProjectMenuOpen(false);
-    if (window.pywebview && window.pywebview.api.open_folder) {
-      window.pywebview.api.open_folder(project!.path!);
-    } else {
-      console.log("Yêu cầu mở thư mục:", project?.path);
+    if (!project?.path) return;
+    const res = await pyApi.openFolder(project.path);
+    if (!res.success) {
+      alert(res.error);
     }
   };
 
@@ -188,66 +332,158 @@ const App = () => {
       setTimeout(() => setSaveStatus("idle"), 2000);
     } else {
       setSaveStatus("idle");
+      alert(res?.error ?? "Save failed");
     }
   }
+
+  useEffect(() => {
+    if (!project?.path) return;
+    const interval = window.setInterval(async () => {
+      const snapshot = JSON.stringify(project);
+      if (snapshot === autoSaveSnapshotRef.current) return;
+
+      const savePath = `${project.path}/project.json`;
+      const res = await pyApi.saveProjectToPath(project, savePath);
+      if (res.success) {
+        autoSaveSnapshotRef.current = snapshot;
+      }
+    }, 5000);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [project]);
 
   async function handleLoadProject() {
     const res = await pyApi.loadProject();
     if (res?.success && res.data) {
       setProject(res.data);
+      setAspectRatio(res.data.aspectRatio ?? "9:16");
+      await refreshRecentProjects();
+    } else if (res?.error && res.error !== "Cancelled") {
+      alert(res.error);
     }
   }
 
   async function handleExportVideo() {
+    if (!project) return;
     setIsProjectMenuOpen(false);
     setIsRendering(true);
     try {
-      const res = await pyApi.export_video(project!.elements, {
+      const res = await pyApi.exportVideo(project.elements, {
         targetDuration: duration,
-        aspectRatio: aspectRatio,
+        aspectRatio,
       });
       if (res?.success) {
-        alert("Xuất phim thành công! Lưu tại: " + res.path);
+        alert(`Exported video to: ${res.path}`);
       } else {
-        alert("Lỗi xuất phim: " + res?.error);
+        alert(`Export error: ${res?.error}`);
       }
     } catch (err) {
-      alert("Lỗi xuất phim " + err);
+      alert(`Export error: ${String(err)}`);
     } finally {
       setIsRendering(false);
     }
   }
 
   function handleAddProvider() {
-    const newP = {
-      id: generateId("p"),
-      name: "New Provider",
-      type: "openai",
-      models: [],
-      apiKeys: "",
-      endpoint: "",
-    };
-    setProviders((prev) => [...prev, newP]);
+    setProviders((prev) => [
+      ...prev,
+      {
+        id: generateId("provider"),
+        name: "New Provider",
+        type: "openai",
+        models: [],
+        apiKeys: "",
+        endpoint: "",
+      },
+    ]);
   }
 
-  function updateProvider(id: string, field: string, value: any) {
+  function updateProvider(
+    id: string,
+    field: keyof ProviderConfig,
+    value: string | string[],
+  ) {
     setProviders((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, [field]: value } : p)),
+      prev.map((provider) =>
+        provider.id === id ? { ...provider, [field]: value } : provider,
+      ),
     );
   }
 
-  function removeSelectedElements() {
-    setProject((prev) =>
-      prev
-        ? {
-            ...prev,
-            elements: prev.elements.filter(
-              (el) => !selectedIds.includes(el.id),
-            ),
-          }
-        : null,
+  async function handleSaveSettings() {
+    const res = await pyApi.saveSettings({ providers, featureConfig });
+    if (!res.success) {
+      alert(res.error ?? "Could not save settings");
+      return;
+    }
+    settingsSnapshotRef.current = JSON.stringify({ providers, featureConfig });
+    hasLoadedSettingsRef.current = true;
+    setIsSettingsModalOpen(false);
+  }
+
+  async function removeSelectedElements() {
+    if (!project) return;
+    const selectedElements = project.elements.filter((el) =>
+      selectedIds.includes(el.id),
     );
+    const assetPaths = Array.from(
+      new Set(
+        selectedElements
+          .map((el) => (typeof el.url === "string" ? el.url : ""))
+          .filter((url) => url && !url.startsWith("http://") && !url.startsWith("https://")),
+      ),
+    );
+    if (assetPaths.length > 0 && project.path) {
+      await pyApi.deleteProjectAssets(assetPaths, project.path);
+    }
+
+    setProject({
+      ...project,
+      elements: project.elements.filter((el) => !selectedIds.includes(el.id)),
+    });
     setSelectedIds([]);
+  }
+
+  function splitSelectedAtPlayhead() {
+    if (!project) return;
+    const splitTime = currentTime;
+    let didSplit = false;
+    const newSelectedIds: string[] = [];
+    const nextElements: ProjectElement[] = [];
+
+    for (const el of project.elements) {
+      const isSelected = selectedIds.includes(el.id);
+      const canSplit =
+        isSelected &&
+        splitTime > el.start + 0.001 &&
+        splitTime < el.end - 0.001;
+
+      if (!canSplit) {
+        nextElements.push(el);
+        continue;
+      }
+
+      didSplit = true;
+      const left = { ...el, end: splitTime };
+      const right = {
+        ...el,
+        id: generateId("el"),
+        start: splitTime,
+        end: el.end,
+      };
+
+      nextElements.push(left, right);
+      newSelectedIds.push(left.id, right.id);
+    }
+
+    if (didSplit) {
+      setProject({ ...project, elements: nextElements });
+      setSelectedIds(newSelectedIds);
+    } else {
+      alert("Playhead phải nằm trong clip đang chọn để cắt.");
+    }
   }
 
   function bulkUpdateElements(updates: Partial<ProjectElement>) {
@@ -276,51 +512,229 @@ const App = () => {
     );
   }
 
-  async function handleAITask(task: string) {
-    setIsAssetGenModalOpen(false);
+  async function handleSelectSourceVideo(showError = true) {
+    const res = await pyApi.selectSourceVideo();
+    if (!res.success || !res.path) {
+      if (showError && res.error && res.error !== "Cancelled") {
+        alert(res.error);
+      }
+      return null;
+    }
+    return res.path;
+  }
+
+  function togglePreviewMute() {
+    setIsPreviewMuted((prev) => !prev);
+  }
+
+  async function togglePreviewFullscreen() {
+    const container = previewContainerRef.current;
+    if (!container) return;
+    try {
+      if (!document.fullscreenElement) {
+        await container.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore Fullscreen API errors from unsupported environments.
+    }
+  }
+
+  function resetSuggestionReview() {
+    setAiSuggestions([]);
+    setReviewTask(null);
+  }
+
+  async function handleAITask(
+    task: "extract" | "caption" | "image" | "audio" | "voice",
+  ) {
+    if (!project) return;
+    setAiTaskError(null);
+    if (task !== "image" && task !== "audio") {
+      setIsAssetGenModalOpen(false);
+    }
     setIsProcessingAI(true);
+
     try {
       if (task === "voice") {
-        if (!project!.script?.trim()) {
-          alert("Vui lòng nhập kịch bản trước khi tạo giọng đọc!");
-          return;
+        if (!project.script?.trim()) {
+          throw new Error("Please enter a script before generating voice-over.");
         }
         const res = await pyApi.runTTS(
-          project!.script,
+          project.script,
           audioGenParams.voice,
           audioGenParams.speed,
-          audioGenParams.pitch || 0,
+          audioGenParams.pitch,
+          project.path ? `${project.path}/assets/audio` : undefined,
         );
-        if (res?.success && res.path) {
-          const newAudio: ProjectElement = {
-            id: generateId("el"),
-            type: "audio",
-            subType: "voice",
-            name: res.filename || "Voice.mp3",
-            start: currentTime,
-            end: currentTime + (res.duration || 5),
-            volume: 100,
-            url: res.path,
-          };
-          setProject((prev: any) =>
-            prev ? { ...prev, elements: [...prev.elements, newAudio] } : null,
-          );
-        } else {
-          alert("Lỗi tạo audio: " + res?.error);
+        if (!res.success || !res.path) {
+          throw new Error(res.error ?? "Voice generation failed");
         }
-      } else {
-        await new Promise((r) => setTimeout(r, 1500));
+        const newAudio: ProjectElement = {
+          id: generateId("el"),
+          type: "audio",
+          subType: "voice",
+          name: res.filename ?? "Voice.mp3",
+          start: currentTime,
+          end: currentTime + (res.duration ?? 5),
+          volume: 100,
+          url: res.path,
+        };
+        setProject((prev) =>
+          prev ? { ...prev, elements: [...prev.elements, newAudio] } : null,
+        );
+        return;
       }
+
+      if (task === "extract") {
+        const selectedPath = await handleSelectSourceVideo(false);
+        if (!selectedPath) {
+          throw new Error("Bạn chưa chọn file đầu vào.");
+        }
+        const res = await pyApi.runSTT(selectedPath, captionParams.language, "auto");
+        if (!res.success) {
+          throw new Error(res.error ?? "Could not extract script");
+        }
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                script: res.text ?? prev.script ?? "",
+              }
+            : null,
+        );
+        return;
+      }
+
+      if (task === "caption") {
+        const selectedAudio = project.elements.find(
+          (element) => element.id === selectedIds[0] && element.type === "audio",
+        );
+        if (!selectedAudio?.url) {
+          throw new Error("Select one audio track before generating captions.");
+        }
+        const res = await pyApi.runSTT(selectedAudio.url, captionParams.language, "audio");
+        if (!res.success || !res.segments) {
+          throw new Error(res.error ?? "Caption generation failed");
+        }
+        const captionElements: ProjectElement[] = res.segments.map((segment) => ({
+          id: generateId("caption"),
+          type: "caption",
+          name: `Caption ${segment.start.toFixed(1)}s`,
+          text: segment.text,
+          start: selectedAudio.start + segment.start,
+          end: selectedAudio.start + segment.end,
+          style: {
+            position: "bottom",
+            color: "#FFFFFF",
+            fontSize: 42,
+          },
+        }));
+        setProject((prev) =>
+          prev
+            ? {
+                ...prev,
+                elements: [...prev.elements, ...captionElements],
+              }
+            : null,
+        );
+        return;
+      }
+
+      if (!project.script?.trim()) {
+        throw new Error("Please enter a script before running AI search.");
+      }
+
+      const res =
+        task === "image"
+          ? await pyApi.searchImages(project.script, aiGenConfig.targetDuration)
+          : await pyApi.searchMusic(project.script, aiGenConfig.targetDuration);
+      if (!res.success || !res.suggestions) {
+        throw new Error(res.error ?? "AI search failed");
+      }
+
+      setAiSuggestions(res.suggestions);
+      setReviewTask(task);
     } catch (err) {
-      console.error(err);
+      const message = err instanceof Error ? err.message : String(err);
+      setAiTaskError(message);
+      alert(message);
     } finally {
       setIsProcessingAI(false);
     }
   }
 
-  // --- Playback Loop ---
+  function handleSuggestionStatusChange(
+    suggestionId: string,
+    status: "accepted" | "rejected",
+  ) {
+    setAiSuggestions((prev) =>
+      prev.map((suggestion) =>
+        suggestion.id === suggestionId ? { ...suggestion, status } : suggestion,
+      ),
+    );
+  }
+
+  function handleAcceptAllSuggestions() {
+    setAiSuggestions((prev) =>
+      prev.map((suggestion) =>
+        suggestion.status === "invalid"
+          ? suggestion
+          : { ...suggestion, status: "accepted" },
+      ),
+    );
+  }
+
+  function handleRejectAllSuggestions() {
+    setAiSuggestions((prev) =>
+      prev.map((suggestion) =>
+        suggestion.status === "invalid"
+          ? suggestion
+          : { ...suggestion, status: "rejected" },
+      ),
+    );
+  }
+
+  async function handleImportSuggestions() {
+    if (!project) return;
+    const accepted = aiSuggestions.filter((item) => item.status === "accepted");
+    if (accepted.length === 0) {
+      alert("No accepted suggestions to import.");
+      return;
+    }
+
+    setIsProcessingAI(true);
+    try {
+      const res = await pyApi.downloadSuggestedAssets(accepted, project);
+      if (!res.success || !res.importedElements) {
+        throw new Error(res.error ?? "Import failed");
+      }
+      const importedElements = res.importedElements.map((element) => ({
+        ...element,
+        id: generateId("el"),
+      }));
+      setProject((prev) =>
+        prev
+          ? {
+              ...prev,
+              elements: [...prev.elements, ...importedElements],
+            }
+          : null,
+      );
+      resetSuggestionReview();
+      setIsAssetGenModalOpen(false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setAiTaskError(message);
+      alert(message);
+    } finally {
+      setIsProcessingAI(false);
+    }
+  }
+
   useEffect(() => {
-    let animationFrame: number;
+    let animationFrame = 0;
     let lastTime = performance.now();
 
     const playLoop = (time: number) => {
@@ -347,34 +761,32 @@ const App = () => {
     };
   }, [isPlaying, duration]);
 
-  // --- HTML5 Media Sync ---
   const mediaRefs = useRef<Record<string, HTMLMediaElement>>({});
   useEffect(() => {
     (project?.elements ?? []).forEach((el) => {
-      if (
-        (el.type === "audio" || el.type === "video") &&
-        mediaRefs.current[el.id]
-      ) {
+      if ((el.type === "audio" || el.type === "video") && mediaRefs.current[el.id]) {
         const media = mediaRefs.current[el.id];
+        media.muted = isPreviewMuted;
+        media.volume = Math.max(0, Math.min((el.volume ?? 100) / 100, 1));
         if (isPlaying) {
           if (currentTime >= el.start && currentTime <= el.end) {
             const expectedTime = currentTime - el.start;
             if (Math.abs(media.currentTime - expectedTime) > 0.3) {
               media.currentTime = expectedTime;
             }
-            if (media.paused)
-              media.play().catch((e) => console.log("Play interrupted:", e));
-          } else {
-            if (!media.paused) media.pause();
+            if (media.paused) {
+              media.play().catch(() => undefined);
+            }
+          } else if (!media.paused) {
+            media.pause();
           }
-        } else {
-          if (!media.paused) media.pause();
+        } else if (!media.paused) {
+          media.pause();
         }
       }
     });
-  }, [isPlaying, currentTime, project?.elements]);
+  }, [isPlaying, currentTime, project?.elements, isPreviewMuted]);
 
-  // --- Derived State ---
   const selectedElements = useMemo(
     () => (project?.elements ?? []).filter((el) => selectedIds.includes(el.id)),
     [project?.elements, selectedIds],
@@ -385,21 +797,19 @@ const App = () => {
     return selectedElements.every((el) => el.type === firstType);
   }, [selectedElements, selectedIds]);
   const selectedElementData = useMemo(() => {
-    if (draftElement && selectedIds.includes(draftElement.id))
-      return draftElement;
+    if (draftElement && selectedIds.includes(draftElement.id)) return draftElement;
     return selectedElements[0];
   }, [selectedElements, draftElement, selectedIds]);
-
-  const isAudioSelected = useMemo(() => {
-    return selectedIds.length === 1 && selectedElementData?.type === "audio";
-  }, [selectedIds, selectedElementData]);
-
-  const isVisualSelected = useMemo(() => {
-    return (
+  const isAudioSelected = useMemo(
+    () => selectedIds.length === 1 && selectedElementData?.type === "audio",
+    [selectedIds, selectedElementData],
+  );
+  const isVisualSelected = useMemo(
+    () =>
       selectedIds.length > 0 &&
-      selectedElements.every((el) => el.type === "image" || el.type === "video")
-    );
-  }, [selectedIds, selectedElements]);
+      selectedElements.every((el) => el.type === "image" || el.type === "video"),
+    [selectedIds, selectedElements],
+  );
 
   if (!project) {
     return (
@@ -407,6 +817,7 @@ const App = () => {
         onNewProject={handleStartNewProject}
         onLoadProject={handleLoadProject}
         onOpenRecent={openRecentProject}
+        onBrowseProjectPath={handleBrowseProjectDirectory}
         isNewProjectModalOpen={isNewProjectModalOpen}
         setIsNewProjectModalOpen={setIsNewProjectModalOpen}
         newProjectName={newProjectName}
@@ -415,6 +826,8 @@ const App = () => {
         setNewProjectPath={setNewProjectPath}
         newProjectRatio={newProjectRatio}
         setNewProjectRatio={setNewProjectRatio}
+        recentProjects={recentProjects}
+        isCreatingProject={isCreatingProject}
       />
     );
   }
@@ -442,7 +855,6 @@ const App = () => {
           setLeftSidebarTab={setLeftSidebarTab}
           libraryFilter={libraryFilter}
           setLibraryFilter={setLibraryFilter}
-          fileInputRef={fileInputRef}
           setIsAssetGenModalOpen={setIsAssetGenModalOpen}
           onLibraryDragStart={(e, item) =>
             e.dataTransfer.setData("resource", JSON.stringify(item))
@@ -458,6 +870,10 @@ const App = () => {
           setAspectRatio={setAspectRatio}
           duration={duration}
           mediaRefs={mediaRefs}
+          isMuted={isPreviewMuted}
+          onToggleMute={togglePreviewMute}
+          onToggleFullscreen={togglePreviewFullscreen}
+          previewContainerRef={previewContainerRef}
         />
 
         <PropertyInspector
@@ -491,16 +907,10 @@ const App = () => {
           handleInteractionStart(e, id, type, selectedIds)
         }
         onDropOnTimeline={(e, type, subtype) =>
-          handleDropOnTimeline(
-            e,
-            type,
-            subtype,
-            setProject,
-            setSelectedIds,
-            generateId,
-          )
+          handleDropOnTimeline(e, type, subtype, setProject, setSelectedIds, generateId)
         }
         onRemoveSelected={removeSelectedElements}
+        onSplitSelected={splitSelectedAtPlayhead}
       />
 
       <SettingsModal
@@ -516,12 +926,16 @@ const App = () => {
         setAspectRatio={setAspectRatio}
         onAddProvider={handleAddProvider}
         onUpdateProvider={updateProvider}
+        onSave={handleSaveSettings}
       />
 
       <AIStudioModal
         isOpen={isAssetGenModalOpen}
-        onClose={() => setIsAssetGenModalOpen(false)}
-        project={project}
+        onClose={() => {
+          setIsAssetGenModalOpen(false);
+          resetSuggestionReview();
+          setAiTaskError(null);
+        }}
         isAudioSelected={isAudioSelected}
         audioGenParams={audioGenParams}
         setAudioGenParams={setAudioGenParams}
@@ -530,6 +944,13 @@ const App = () => {
         aiGenConfig={aiGenConfig}
         setAiGenConfig={setAiGenConfig}
         onAITask={handleAITask}
+        suggestions={aiSuggestions}
+        reviewTask={reviewTask}
+        onSuggestionStatusChange={handleSuggestionStatusChange}
+        onAcceptAllSuggestions={handleAcceptAllSuggestions}
+        onRejectAllSuggestions={handleRejectAllSuggestions}
+        onImportSuggestions={handleImportSuggestions}
+        aiTaskError={aiTaskError}
       />
 
       {isProcessingAI && (

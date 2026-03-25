@@ -1,115 +1,311 @@
-import webview
-import sys
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes
 import json
+import os
+import subprocess
+import sys
+
+import webview
+
+from src.api import ai_search, render, stt, tts
 from src.core import project
-from src.api import tts
-from src.api import render
+from src.core.settings import get_settings, save_settings
+
+
+def _get_dialog_kind(kind_name: str, legacy_name: str):
+    file_dialog = getattr(webview, "FileDialog", None)
+    if file_dialog is not None and hasattr(file_dialog, kind_name):
+        return getattr(file_dialog, kind_name)
+    return getattr(webview, legacy_name)
+
+
+OPEN_DIALOG_KIND = _get_dialog_kind("OPEN", "OPEN_DIALOG")
+SAVE_DIALOG_KIND = _get_dialog_kind("SAVE", "SAVE_DIALOG")
+FOLDER_DIALOG_KIND = _get_dialog_kind("FOLDER", "FOLDER_DIALOG")
+
 
 class Api:
     def __init__(self):
         self._is_maximized = False
-        self._restore_rect = None  # (x, y, width, height)
+        self._restore_rect = None
+
+    def _get_windows_scale_factor(self) -> float:
+        if sys.platform != "win32":
+            return 1.0
+
+        try:
+            get_dpi_for_system = getattr(ctypes.windll.user32, "GetDpiForSystem", None)
+            if get_dpi_for_system is not None:
+                return max(get_dpi_for_system() / 96.0, 1.0)
+        except Exception:
+            pass
+
+        return 1.0
+
+    def _restore_window_rect(self, win: webview.Window, x: int, y: int, w: int, h: int):
+        # Resize first, then move. On Windows the inverse order can shift the
+        # restored top-left corner because the window bounds get recalculated
+        # during resize from a maximized-like state.
+        win.resize(w, h)
+        win.move(x, y)
+
+    def _infer_stt_mode(self, input_path: str) -> str:
+        ext = os.path.splitext(input_path)[1].lower()
+        audio_exts = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
+        video_exts = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"}
+        if ext in audio_exts:
+            return "audio"
+        if ext in video_exts:
+            return "video"
+        return "audio"
 
     def minimize_window(self):
         if webview.windows:
             webview.windows[0].minimize()
 
     def maximize_window(self):
-        """Toggle maximize/restore — chiếm toàn màn hình trừ taskbar."""
         if not webview.windows:
             return
         win = webview.windows[0]
 
         if self._is_maximized:
-            # Restore về kích thước cũ
             if self._restore_rect:
                 x, y, w, h = self._restore_rect
-                win.move(x, y)
-                win.resize(w, h)
+                self._restore_window_rect(win, x, y, w, h)
             self._is_maximized = False
+            return
+
+        self._restore_rect = (win.x, win.y, win.width, win.height)
+        if sys.platform == "win32":
+            wa = ctypes.wintypes.RECT()
+            ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(wa), 0)
+            scale = self._get_windows_scale_factor()
+            wa_left = int(getattr(wa, "left"))
+            wa_top = int(getattr(wa, "top"))
+            wa_right = int(getattr(wa, "right"))
+            wa_bottom = int(getattr(wa, "bottom"))
+            wa_x = int(wa_left / scale)
+            wa_y = int(wa_top / scale)
+            wa_w = wa_right - wa_left
+            wa_h = wa_bottom - wa_top
         else:
-            # Lưu vị trí hiện tại bằng pywebview API
-            self._restore_rect = (win.x, win.y, win.width, win.height)
+            wa_x, wa_y, wa_w, wa_h = 0, 0, 1920, 1080
 
-            # Lấy work area của màn hình (trừ taskbar) qua ctypes
-            if sys.platform == "win32":
-                import ctypes
-                import ctypes.wintypes
-                wa = ctypes.wintypes.RECT()
-                ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(wa), 0)
-                wa_x, wa_y = wa.left, wa.top
-                wa_w, wa_h = wa.right - wa.left, wa.bottom - wa.top
-            else:
-                wa_x, wa_y, wa_w, wa_h = 0, 0, 1920, 1080
-
-            win.move(wa_x, wa_y)
-            win.resize(wa_w, wa_h)
-            self._is_maximized = True
+        win.move(wa_x, wa_y)
+        win.resize(wa_w, wa_h)
+        self._is_maximized = True
 
     def close_window(self):
         if webview.windows:
             webview.windows[0].destroy()
 
     def get_app_info(self):
-        return {
-            "version": "0.1.0",
-            "platform": sys.platform
-        }
+        return {"version": "0.1.0", "platform": sys.platform}
 
     def open_file_dialog(self, file_types=None):
-        """Mở hộp thoại chọn file, trả về đường dẫn file đầu tiên hoặc None"""
         if not webview.windows:
             return None
-            
         try:
-            # File types format in pywebview: ('All files (*.*)', 'Images (*.jpg;*.png)')
             result = webview.windows[0].create_file_dialog(
-                webview.OPEN_DIALOG, 
+                OPEN_DIALOG_KIND,
                 allow_multiple=False,
-                file_types=file_types or tuple()
+                file_types=file_types or tuple(),
             )
             return result[0] if result else None
-        except Exception as e:
+        except Exception:
             return None
 
-    def save_file_dialog(self, default_name="project", save_filename=""):
-        """Mở hộp thoại lưu file"""
+    def save_file_dialog(self, save_filename="project.json"):
         if not webview.windows:
             return None
         try:
             result = webview.windows[0].create_file_dialog(
-                webview.SAVE_DIALOG, 
-                save_filename=save_filename
+                SAVE_DIALOG_KIND,
+                save_filename=save_filename,
             )
             return result if isinstance(result, str) else result[0] if result else None
-        except Exception as e:
+        except Exception:
             return None
 
-    def save_project(self, data: str):
-        """Nhận chuỗi JSON từ frontend để lưu project"""
+    def select_project_directory(self):
+        if not webview.windows:
+            return {"success": False, "error": "Window is not ready"}
         try:
-            parsed_data = json.loads(data)
-            path = self.save_file_dialog(save_filename="project.json")
+            result = webview.windows[0].create_file_dialog(FOLDER_DIALOG_KIND)
+            path = result if isinstance(result, str) else result[0] if result else None
             if not path:
                 return {"success": False, "error": "Cancelled"}
-                
-            return project.save_project(path, parsed_data)
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+            return {"success": True, "path": path}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def create_project(self, name: str, base_path: str, aspect_ratio: str = "9:16"):
+        return project.create_project(name, base_path, aspect_ratio)
+
+    def list_recent_projects(self):
+        return project.list_recent_projects()
+
+    def load_project_from_path(self, path: str):
+        if not path:
+            return {"success": False, "error": "Path is empty"}
+        return project.load_project_from_path(path)
+
+    def save_project(self, data: str):
+        try:
+            parsed_data = json.loads(data)
+            if not isinstance(parsed_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+
+            project_path = parsed_data.get("path")
+            if not isinstance(project_path, str) or not project_path.strip():
+                return {"success": False, "error": "Project path is empty"}
+
+            path = os.path.join(project_path, "project.json")
+            result = project.save_project(path, parsed_data)
+            if result.get("success"):
+                project.register_recent_project(parsed_data, path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def save_project_to_path(self, data: str, path: str):
+        try:
+            parsed_data = json.loads(data)
+            if not path:
+                return {"success": False, "error": "Path is empty"}
+            result = project.save_project(path, parsed_data)
+            if result.get("success"):
+                project.register_recent_project(parsed_data, path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
 
     def load_project(self):
-        """Mở dialog cho chọn file json rồi parse trả về frontend"""
-        path = self.open_file_dialog(file_types=('JSON files (*.json)', 'All files (*.*)'))
+        path = self.open_file_dialog(
+            file_types=("JSON files (*.json)", "All files (*.*)")
+        )
         if not path:
             return {"success": False, "error": "Cancelled"}
-            
-        return project.load_project(path)
+        return project.load_project_from_path(path)
+
+    def delete_project_assets(self, paths_json: str, project_path: str):
+        try:
+            paths = json.loads(paths_json)
+            if not isinstance(paths, list):
+                return {"success": False, "error": "Invalid paths payload"}
+            if not project_path:
+                return {"success": True, "deleted": 0}
+
+            project_root = os.path.abspath(project_path)
+            deleted = 0
+            failed: list[str] = []
+            for raw_path in paths:
+                if not isinstance(raw_path, str) or not raw_path:
+                    continue
+                if raw_path.startswith("http://") or raw_path.startswith("https://"):
+                    continue
+                candidate = os.path.abspath(raw_path)
+                try:
+                    if os.path.commonpath([candidate, project_root]) != project_root:
+                        continue
+                except Exception:
+                    continue
+                if os.path.isfile(candidate):
+                    try:
+                        os.remove(candidate)
+                        deleted += 1
+                    except Exception:
+                        failed.append(candidate)
+
+            return {"success": True, "deleted": deleted, "failed": failed}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def select_source_video(self):
+        path = self.open_file_dialog(
+            file_types=(
+                "Media files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v;*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg)",
+                "Video files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v)",
+                "Audio files (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg)",
+                "All files (*.*)",
+            )
+        )
+        if not path:
+            return {"success": False, "error": "Cancelled"}
+        return {
+            "success": True,
+            "path": path,
+            "name": os.path.basename(path),
+        }
+
+    def open_folder(self, path: str):
+        if not path:
+            return {"success": False, "error": "Path is empty"}
+        try:
+            if sys.platform == "win32":
+                os.startfile(path)  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path])
+            else:
+                subprocess.Popen(["xdg-open", path])
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
 
     def export_video(self, elements_json: str, config_json: str):
         return render.render_video(elements_json, config_json)
 
-    def run_tts(self, text: str, voice: str, speed: str, pitch: float):
-        return tts.generate_speech(text, voice, speed, pitch)
+    def run_tts(
+        self,
+        text: str,
+        voice: str,
+        speed: str,
+        pitch: float,
+        output_dir: str | None = None,
+    ):
+        return tts.generate_speech(text, voice, speed, pitch, output_dir)
 
-    def run_stt(self, audio_path: str, language: str):
-        pass
+    def run_stt(self, input_path: str, language: str, mode: str = "auto"):
+        try:
+            if mode == "auto":
+                mode = self._infer_stt_mode(input_path)
+            if mode == "video":
+                return stt.transcribe_video(input_path, language)
+            return stt.transcribe_audio(input_path, language)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def get_settings(self):
+        try:
+            return {"success": True, "data": get_settings()}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def save_settings(self, settings_json: str):
+        try:
+            payload = json.loads(settings_json)
+            return save_settings(payload)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def search_images(self, script: str, target_duration: int):
+        try:
+            return ai_search.search_images(script, target_duration)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def search_music(self, script: str, target_duration: int):
+        try:
+            return ai_search.search_music(script, target_duration)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def download_suggested_assets(self, items_json: str, project_json: str):
+        try:
+            items = json.loads(items_json)
+            project_data = json.loads(project_json)
+            return ai_search.download_suggested_assets(items, project_data)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}

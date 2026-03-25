@@ -1,4 +1,4 @@
-import React, { RefObject } from "react";
+import React from "react";
 import {
   FileText,
   Image as ImageIcon,
@@ -6,12 +6,11 @@ import {
   Music,
   Music2,
   Sparkles,
-  Upload,
   Wand,
 } from "lucide-react";
 import IconButton from "../atoms/IconButton";
 import SectionHeader from "../atoms/SectionHeader";
-import { Project, ProjectElement } from "../types/index";
+import type { Project } from "../types";
 
 const libraryItems = [
   {
@@ -32,14 +31,13 @@ const libraryItems = [
 
 interface LeftSidebarProps {
   project: Project;
-  setProject: (updater: (prev: Project | null) => Project | null) => void;
+  setProject: React.Dispatch<React.SetStateAction<Project | null>>;
   leftSidebarTab: string;
   setLeftSidebarTab: (v: string) => void;
   libraryFilter: string;
   setLibraryFilter: (v: string) => void;
-  fileInputRef: RefObject<HTMLInputElement | null>;
   setIsAssetGenModalOpen: (v: boolean) => void;
-  onLibraryDragStart: (e: React.DragEvent, item: any) => void;
+  onLibraryDragStart: (e: React.DragEvent, item: Record<string, unknown>) => void;
 }
 
 const LeftSidebar: React.FC<LeftSidebarProps> = ({
@@ -49,7 +47,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   setLeftSidebarTab,
   libraryFilter,
   setLibraryFilter,
-  fileInputRef,
   setIsAssetGenModalOpen,
   onLibraryDragStart,
 }) => {
@@ -72,12 +69,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
       <div className="flex-1 flex flex-col overflow-hidden">
         {leftSidebarTab === "script" ? (
           <div className="flex-1 flex flex-col">
-            <SectionHeader icon={FileText} title="Dữ liệu nguồn">
-              <IconButton
-                icon={Upload}
-                onClick={() => fileInputRef.current!.click()}
-                title="Upload Video"
-              />
+            <SectionHeader icon={FileText} title="Kịch bản">
               <IconButton
                 icon={Sparkles}
                 onClick={() => setIsAssetGenModalOpen(true)}
@@ -85,31 +77,9 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
               />
             </SectionHeader>
             <div className="px-2 py-1.5 space-y-2 flex-1 flex flex-col min-h-0">
-              <input
-                type="file"
-                ref={fileInputRef}
-                className="hidden"
-                onChange={(e) =>
-                  e.target.files &&
-                  e.target.files[0] &&
-                  setProject((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          sourceVideo: e.target.files![0].name,
-                        }
-                      : null,
-                  )
-                }
-              />
-              {project.sourceVideo && (
-                <div className="flex items-center gap-2 px-2 py-1 bg-slate-950/80 rounded-lg border border-slate-800 shadow-inner font-bold text-slate-300 truncate">
-                  {project.sourceVideo}
-                </div>
-              )}
               <textarea
                 className="flex-1 bg-slate-950/60 border border-slate-800 rounded-xl p-2 outline-none focus:border-pink-500/30 font-mono leading-relaxed resize-none shadow-inner custom-scrollbar text-white text-[10px]"
-                value={project.script}
+                value={project.script ?? ""}
                 onChange={(e) =>
                   setProject((prev) =>
                     prev
@@ -131,7 +101,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 {[
                   { id: "image", icon: ImageIcon, label: "Ảnh" },
                   { id: "audio", icon: Music2, label: "Audio" },
-                  { id: "effect", icon: Wand, label: "H.Ứng" },
+                  { id: "effect", icon: Wand, label: "Hiệu ứng" },
                 ].map((tab) => (
                   <button
                     key={tab.id}
@@ -162,16 +132,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       <div className="w-full h-full bg-slate-800 flex items-center justify-center relative overflow-hidden">
                         {item.type === "image" ? (
                           <img
-                            src={(item as any).url}
+                            src={item.url}
                             className="w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform"
-                            alt="t"
+                            alt={item.name}
                           />
                         ) : (
                           <div className="flex flex-col items-center gap-1.5 opacity-40">
                             <Music size={24} className="text-blue-500" />
-                            <span className="text-[6px] font-bold uppercase">
-                              MP3
-                            </span>
+                            <span className="text-[6px] font-bold uppercase">MP3</span>
                           </div>
                         )}
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center p-2 transition-all backdrop-blur-[1px] text-white font-black text-center">

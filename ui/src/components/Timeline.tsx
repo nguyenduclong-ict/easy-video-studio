@@ -11,7 +11,6 @@ import {
   Volume2,
 } from "lucide-react";
 import IconButton from "../atoms/IconButton";
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { Project, ProjectElement } from "../types/index";
 import { PIXELS_PER_SECOND, TRACK_HEADER_WIDTH } from "../constants";
 
@@ -41,6 +40,7 @@ interface TimelineProps {
     trackSubType: string | null,
   ) => void;
   onRemoveSelected: () => void;
+  onSplitSelected: () => void;
 }
 
 const Timeline: React.FC<TimelineProps> = ({
@@ -58,20 +58,19 @@ const Timeline: React.FC<TimelineProps> = ({
   onInteractionStart,
   onDropOnTimeline,
   onRemoveSelected,
+  onSplitSelected,
 }) => {
   const renderLayerTrack = (
     filterFn: (el: ProjectElement) => boolean,
     title: string,
-    Icon: any,
+    Icon: React.ComponentType<{ size?: number }>,
     colorClass: string,
     trackType: string,
     trackSubType: string | null,
   ) => {
     const items = (project?.elements ?? [])
       .filter(filterFn)
-      .map((el) =>
-        draftElement && el.id === draftElement.id ? draftElement : el,
-      );
+      .map((el) => (draftElement && el.id === draftElement.id ? draftElement : el));
     return (
       <div className="flex border-b border-slate-800/40 min-h-[36px] group/track relative text-white">
         <div className="w-32 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex items-center px-2 gap-1.5 sticky left-0 z-20 shadow-lg">
@@ -86,7 +85,7 @@ const Timeline: React.FC<TimelineProps> = ({
           className="relative flex-1 bg-slate-950/10 min-w-[2000px] h-9 flex items-center"
           data-timeline-area="true"
           onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => onDropOnTimeline(e, trackType, trackSubType!)}
+          onDrop={(e) => onDropOnTimeline(e, trackType, trackSubType)}
         >
           {items.map((item) => {
             const isSelected = selectedIds.includes(item.id);
@@ -95,7 +94,7 @@ const Timeline: React.FC<TimelineProps> = ({
                 key={item.id}
                 onMouseDown={(e) => onInteractionStart(e, item.id, "move")}
                 onClick={(e) => e.stopPropagation()}
-                className={`absolute h-7 rounded-lg border-2 flex items-center select-none group/item ${isSelected ? "border-white z-30 ring-2 ring-white/10 shadow-2xl bg-white/10" : "border-transparent opacity-80 hover:opacity-100"} ${item.type === "audio" ? "bg-blue-600/50 text-blue-50" : item.type === "image" ? "bg-purple-600/50 text-purple-50" : item.type === "caption" ? "bg-yellow-600/50 text-yellow-50" : (item.type as string) === "effect" ? "bg-green-600/50 text-green-50" : "bg-slate-600/50 text-slate-50"}`}
+                className={`absolute h-7 rounded-lg border-2 flex items-center select-none group/item ${isSelected ? "border-white z-30 ring-2 ring-white/10 shadow-2xl bg-white/10" : "border-transparent opacity-80 hover:opacity-100"} ${item.type === "audio" ? "bg-blue-600/50 text-blue-50" : item.type === "image" ? "bg-purple-600/50 text-purple-50" : item.type === "video" ? "bg-cyan-600/50 text-cyan-50" : item.type === "caption" ? "bg-yellow-600/50 text-yellow-50" : (item.type as string) === "effect" ? "bg-green-600/50 text-green-50" : "bg-slate-600/50 text-slate-50"}`}
                 style={{
                   left: `${item.start * PIXELS_PER_SECOND}px`,
                   width: `${(item.end - item.start) * PIXELS_PER_SECOND}px`,
@@ -117,9 +116,7 @@ const Timeline: React.FC<TimelineProps> = ({
                     </div>
                     <div
                       className="absolute right-0 top-0 bottom-0 w-3 -right-1 cursor-ew-resize z-50 flex items-center justify-end pr-1"
-                      onMouseDown={(e) =>
-                        onInteractionStart(e, item.id, "resize-end")
-                      }
+                      onMouseDown={(e) => onInteractionStart(e, item.id, "resize-end")}
                     >
                       <div className="w-1 h-3 bg-white rounded-full opacity-50" />
                     </div>
@@ -141,7 +138,7 @@ const Timeline: React.FC<TimelineProps> = ({
     <div className="h-64 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
       <div className="h-8 border-b border-slate-800 bg-slate-900 flex items-center justify-between px-3 py-1 shrink-0">
         <div className="flex items-center gap-4">
-          <IconButton icon={Scissors} title="Cắt clip" />
+          <IconButton icon={Scissors} title="Cắt clip" onClick={onSplitSelected} />
           {selectedIds.length > 0 && (
             <IconButton
               icon={Trash2}
@@ -166,11 +163,7 @@ const Timeline: React.FC<TimelineProps> = ({
           if (!e.ctrlKey && !e.metaKey) setSelectedIds([]);
         }}
       >
-        <div
-          className="relative min-w-[2000px] h-full"
-          data-timeline-area="true"
-        >
-          {/* Ruler */}
+        <div className="relative min-w-[2000px] h-full" data-timeline-area="true">
           <div
             className="h-6 flex border-b border-slate-800/60 bg-slate-900 sticky top-0 z-30 shadow-sm cursor-crosshair"
             onMouseDown={onRulerMouseDown}
@@ -188,7 +181,6 @@ const Timeline: React.FC<TimelineProps> = ({
             ))}
           </div>
 
-          {/* Playhead */}
           <div
             ref={playheadRef}
             className="absolute top-0 bottom-0 w-[1px] bg-pink-500 z-50 pointer-events-none shadow-[0_0_10px_rgba(236,72,153,0.5)]"
@@ -206,7 +198,6 @@ const Timeline: React.FC<TimelineProps> = ({
             </div>
           </div>
 
-          {/* Selection box */}
           {selectionBox && (
             <div
               className="absolute z-[100] bg-blue-500/20 border border-blue-500 pointer-events-none"
@@ -219,10 +210,9 @@ const Timeline: React.FC<TimelineProps> = ({
             />
           )}
 
-          {/* Tracks */}
           {renderLayerTrack(
-            (el) => el.type === "image",
-            "Hình ảnh",
+            (el) => el.type === "image" || el.type === "video",
+            "Hình ảnh / Video",
             ImageIcon,
             "bg-purple-600",
             "image",

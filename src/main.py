@@ -43,7 +43,10 @@ def main():
         easy_drag=False,
     )
 
-    webview.start(debug=bool(dev_server_url))
+    # check --debug flags in start command
+    debug = "--debug" in sys.argv
+
+    webview.start(debug=bool(dev_server_url and debug))
 
 
 if __name__ == "__main__":

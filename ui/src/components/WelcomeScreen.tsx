@@ -16,12 +16,12 @@ import Input from "../atoms/Input";
 import ModalFrame from "../atoms/ModalFrame";
 import WindowControls from "../atoms/WindowControls";
 import type { RecentProject } from "../types/index";
-import { recentProjects } from "../constants";
 
 interface WelcomeScreenProps {
-  onNewProject: () => void;
-  onLoadProject: () => void;
-  onOpenRecent: (proj: RecentProject) => void;
+  onNewProject: () => void | Promise<void>;
+  onLoadProject: () => void | Promise<void>;
+  onOpenRecent: (proj: RecentProject) => void | Promise<void>;
+  onBrowseProjectPath: () => void | Promise<void>;
   isNewProjectModalOpen: boolean;
   setIsNewProjectModalOpen: (v: boolean) => void;
   newProjectName: string;
@@ -30,12 +30,15 @@ interface WelcomeScreenProps {
   setNewProjectPath: (v: string) => void;
   newProjectRatio: string;
   setNewProjectRatio: (v: string) => void;
+  recentProjects: RecentProject[];
+  isCreatingProject: boolean;
 }
 
 const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onNewProject,
   onLoadProject,
   onOpenRecent,
+  onBrowseProjectPath,
   isNewProjectModalOpen,
   setIsNewProjectModalOpen,
   newProjectName,
@@ -44,6 +47,8 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   setNewProjectPath,
   newProjectRatio,
   setNewProjectRatio,
+  recentProjects,
+  isCreatingProject,
 }) => {
   return (
     <div className="h-screen bg-slate-950 flex flex-col overflow-hidden select-none font-sans relative">
@@ -93,10 +98,15 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               </h2>
             </div>
             <div className="space-y-2 overflow-y-auto custom-scrollbar max-h-[350px] pr-1">
+              {recentProjects.length === 0 && (
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-center text-slate-500 text-[11px]">
+                  Chưa có dự án gần đây.
+                </div>
+              )}
               {recentProjects.map((proj) => (
                 <button
-                  key={proj.id}
-                  onClick={() => onOpenRecent(proj as RecentProject)}
+                  key={proj.projectFilePath ?? proj.id}
+                  onClick={() => onOpenRecent(proj)}
                   className="w-full p-4 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-2xl flex items-center justify-between group transition-all text-white"
                 >
                   <div className="flex items-center gap-3">
@@ -125,7 +135,11 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         title="Dự án mới"
         icon={Plus}
         width="w-[480px]"
-        footer={<Button onClick={onNewProject}>Khởi tạo ngay</Button>}
+        footer={
+          <Button onClick={onNewProject} disabled={isCreatingProject}>
+            {isCreatingProject ? "Đang khởi tạo..." : "Khởi tạo ngay"}
+          </Button>
+        }
       >
         <div className="space-y-5">
           <Input
@@ -150,7 +164,12 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-600"
                 />
               </div>
-              <Button variant="secondary" size="sm" className="shrink-0">
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                onClick={onBrowseProjectPath}
+              >
                 <SearchCode size={14} />
               </Button>
             </div>

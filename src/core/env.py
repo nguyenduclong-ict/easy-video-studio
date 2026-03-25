@@ -23,6 +23,8 @@ APP_DATA_DIR = get_app_data_dir()
 TEMP_DIR = os.path.join(APP_DATA_DIR, "temp")
 OUTPUT_DIR = os.path.join(APP_DATA_DIR, "output")
 PROJECTS_DIR = os.path.join(APP_DATA_DIR, "projects")
+SETTINGS_PATH = os.path.join(APP_DATA_DIR, "settings.json")
+RECENT_PROJECTS_PATH = os.path.join(APP_DATA_DIR, "recent_projects.json")
 
 def ensure_directories():
     """Đảm bảo mọi thư mục làm việc đã được khởi tạo"""

@@ -42,11 +42,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     <div className="w-64 bg-slate-900/40 flex flex-col shadow-2xl shrink-0">
       <SectionHeader
         icon={Settings}
-        title={
-          selectedIds.length > 1
-            ? `Thuộc tính (${selectedIds.length})`
-            : "Thuộc tính"
-        }
+        title={selectedIds.length > 1 ? `Thuộc tính (${selectedIds.length})` : "Thuộc tính"}
       />
       <div className="flex-1 overflow-y-auto custom-scrollbar p-2 text-white">
         {selectedIds.length > 0 ? (
@@ -115,14 +111,12 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                   <div className="flex items-center gap-2 mb-1 px-1">
                     <Stars size={10} className="text-purple-400" />
                     <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">
-                      Hiệu ứng Video
+                      Hiệu ứng video
                     </span>
                   </div>
                   <Select
                     value={
-                      selectedElements.every(
-                        (el) => el.fx === selectedElements[0].fx,
-                      )
+                      selectedElements.every((el) => el.fx === selectedElements[0].fx)
                         ? selectedElements[0].fx
                         : "none"
                     }
@@ -132,10 +126,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       { label: "Trắng đen (B&W)", value: "blackwhite" },
                       { label: "Đảo màu (Invert)", value: "invert" },
                       { label: "Gương dọc (Mirror X)", value: "mirror_x" },
-                      {
-                        label: "Gương ngang (Mirror Y)",
-                        value: "mirror_y",
-                      },
+                      { label: "Gương ngang (Mirror Y)", value: "mirror_y" },
                       { label: "Gamma (1.5)", value: "gamma" },
                       { label: "Painting Style", value: "painting" },
                       { label: "Nhiễu hạt (Noise)", value: "noise" },
@@ -153,16 +144,12 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                     label="Cơ chế"
                     value={
                       selectedElements.every(
-                        (el) =>
-                          el.transitionType ===
-                          selectedElements[0].transitionType,
+                        (el) => el.transitionType === selectedElements[0].transitionType,
                       )
                         ? selectedElements[0].transitionType
                         : "none"
                     }
-                    onChange={(e) =>
-                      onBulkUpdate({ transitionType: e.target.value })
-                    }
+                    onChange={(e) => onBulkUpdate({ transitionType: e.target.value })}
                     options={[
                       { label: "Không chuyển cảnh", value: "none" },
                       { label: "Chồng mờ vào", value: "crossfadein" },
@@ -206,7 +193,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       value={selectedElements[0]?.volume}
                       onChange={(e) =>
                         onBulkUpdate({
-                          volume: parseInt(e.target.value),
+                          volume: parseInt(e.target.value, 10),
                         })
                       }
                       className="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-pink-500"
@@ -220,9 +207,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                     </label>
                     <textarea
                       value={
-                        selectedElements.every(
-                          (el) => el.text === selectedElements[0].text,
-                        )
+                        selectedElements.every((el) => el.text === selectedElements[0].text)
                           ? selectedElements[0].text
                           : ""
                       }
@@ -234,12 +219,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                 )}
               </div>
             )}
-            <Button
-              variant="danger"
-              size="md"
-              className="w-full mt-2"
-              onClick={onRemoveSelected}
-            >
+            <Button variant="danger" size="md" className="w-full mt-2" onClick={onRemoveSelected}>
               <Trash2 size={12} /> Xóa đã chọn
             </Button>
           </div>

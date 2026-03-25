@@ -12,9 +12,16 @@ moviepy = "^2.0.0"
 static-ffmpeg = "^2.5"
 edge-tts = "^7.2"
 pydantic = "^2.0"
+openai-whisper = "*"
+torch = {version = "2.5.1+cu121", source = "pytorch-cu121"}
 
 [tool.poetry.group.dev.dependencies]
 poethepoet = "*"
+
+[[tool.poetry.source]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+priority = "explicit"
 
 [build-system]
 requires = ["poetry-core"]
@@ -23,3 +30,8 @@ build-backend = "poetry.core.masonry.api"
 [tool.poe.tasks]
 dev = "python scripts/dev.py"
 build = "python scripts/build.py"
+re-index = "npx gitnexus analyze --embeddings"
+
+
+[tool.pyrefly]
+search-path = ["./"]

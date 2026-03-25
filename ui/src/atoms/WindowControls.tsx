@@ -5,7 +5,7 @@ const WindowControls = memo(
   ({ transparent = false }: { transparent?: boolean }) => {
     return (
       <div
-        className={`flex items-center h-full shrink-0 ${transparent ? "" : "bg-slate-900/50 ml-2 rounded-lg border border-white/5 overflow-hidden"} no-drag`}
+        className={`flex items-center h-full shrink-0 ${transparent ? "" : "bg-slate-900/50 ml-2 rounded-lg overflow-hidden"} no-drag`}
       >
         <button
           onClick={() => {

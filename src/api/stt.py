@@ -1,2 +1,161 @@
-def transcribe_audio(audio_path, language):
-    pass
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+from typing import Any
+
+from moviepy import VideoFileClip
+from static_ffmpeg import add_paths as add_ffmpeg_paths
+
+from src.core.env import TEMP_DIR
+
+_MODEL_CACHE: dict[str, Any] = {}
+_FFMPEG_READY = False
+
+
+def _normalize_language(language: str | None) -> str | None:
+    if not language:
+        return None
+    normalized = language.strip().lower()
+    if normalized in {"auto", ""}:
+        return None
+    return normalized.split("-", 1)[0]
+
+
+def _ensure_ffmpeg() -> None:
+    global _FFMPEG_READY
+    if _FFMPEG_READY:
+        return
+    add_ffmpeg_paths()
+    _FFMPEG_READY = True
+
+
+def _resolve_device() -> str:
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _split_sentences(text: str) -> list[str]:
+    clean_text = re.sub(r"\s+", " ", text).strip()
+    if not clean_text:
+        return []
+
+    parts = re.split(r"(?<=[.!?…])\s+", clean_text)
+    sentences = [part.strip() for part in parts if part.strip()]
+    return sentences
+
+
+def _format_transcript_text(raw_text: str, segments: list[dict[str, Any]]) -> str:
+    # Prefer sentence-level split for better readability in script panel.
+    sentences = _split_sentences(raw_text)
+    if sentences:
+        return "\n".join(sentences)
+
+    # Fallback: one line per Whisper segment when punctuation is missing.
+    segment_lines = [
+        str(segment.get("text", "")).strip()
+        for segment in segments
+        if str(segment.get("text", "")).strip()
+    ]
+    return "\n".join(segment_lines).strip()
+
+
+def ensure_model(model_name: str = "small") -> tuple[Any, str]:
+    _ensure_ffmpeg()
+
+    try:
+        import whisper
+    except ImportError as exc:
+        raise RuntimeError(
+            "Whisper is not installed. Install 'openai-whisper' to enable STT."
+        ) from exc
+
+    device = _resolve_device()
+    cache_key = f"{model_name}:{device}"
+    if cache_key in _MODEL_CACHE:
+        return _MODEL_CACHE[cache_key], device
+
+    model = whisper.load_model(model_name, device=device)
+    _MODEL_CACHE[cache_key] = model
+    return model, device
+
+
+def extract_audio_from_video(input_path: str) -> str:
+    _ensure_ffmpeg()
+
+    if not os.path.exists(input_path):
+        raise FileNotFoundError(f"Video file not found: {input_path}")
+
+    fd, output_path = tempfile.mkstemp(prefix="stt_", suffix=".mp3", dir=TEMP_DIR)
+    os.close(fd)
+    clip = VideoFileClip(input_path)
+    try:
+        if clip.audio is None:
+            raise RuntimeError("Video has no audio track")
+        clip.audio.write_audiofile(output_path, logger=None)
+    finally:
+        if clip.audio is not None:
+            clip.audio.close()
+        clip.close()
+    return output_path
+
+
+def transcribe_audio(
+    audio_path: str, language: str, model_name: str = "small"
+) -> dict[str, Any]:
+    _ensure_ffmpeg()
+
+    if not os.path.exists(audio_path):
+        return {"success": False, "error": f"Audio file not found: {audio_path}"}
+
+    try:
+        model, device = ensure_model(model_name)
+        result = model.transcribe(
+            audio_path,
+            language=_normalize_language(language),
+            verbose=False,
+            fp16=(device == "cuda"),
+        )
+    except FileNotFoundError as exc:
+        return {
+            "success": False,
+            "error": f"Missing runtime dependency: {exc}",
+        }
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+    segments = [
+        {
+            "start": round(float(segment.get("start", 0)), 3),
+            "end": round(float(segment.get("end", 0)), 3),
+            "text": str(segment.get("text", "")).strip(),
+        }
+        for segment in result.get("segments", [])
+        if str(segment.get("text", "")).strip()
+    ]
+    raw_text = str(result.get("text", "")).strip()
+    formatted_text = _format_transcript_text(raw_text, segments)
+    return {
+        "success": True,
+        "text": formatted_text,
+        "segments": segments,
+        "detectedLanguage": result.get("language"),
+        "device": device,
+    }
+
+
+def transcribe_video(
+    video_path: str, language: str, model_name: str = "base"
+) -> dict[str, Any]:
+    try:
+        extracted_audio = extract_audio_from_video(video_path)
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+    result = transcribe_audio(extracted_audio, language, model_name)
+    result["audioPath"] = extracted_audio
+    return result

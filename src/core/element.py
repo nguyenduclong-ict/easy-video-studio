@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict
-from typing import Optional, List, Dict, Union, Literal
+from typing import Any, Optional, List, Dict, Union, Literal
 
 class AudioConfig(BaseModel):
     fadeIn: Optional[float] = None
@@ -16,7 +16,7 @@ class StyleConfig(BaseModel):
 
 class Element(BaseModel):
     id: str
-    type: Literal['audio', 'image', 'video', 'caption']
+    type: Literal['audio', 'image', 'video', 'caption', 'effect']
     subType: Optional[Literal['voice', 'bgm', 'overlay']] = None
     name: Optional[str] = None
 
@@ -34,5 +34,6 @@ class Element(BaseModel):
     
     volume: Optional[float] = None
     audioConfig: Optional[AudioConfig] = None
+    config: Optional[Dict[str, Any]] = None
 
     model_config = ConfigDict(extra='ignore')
