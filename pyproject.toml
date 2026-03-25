@@ -1,0 +1,25 @@
+[tool.poetry]
+name = "easy-video-editor"
+version = "0.1.0"
+description = "Auto Video Generator Desktop App"
+authors = ["Nguyen Duc Long <nguyenduclong.ict@gmail.com>"]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = ">=3.10,<3.13"
+pywebview = "^6.1"
+moviepy = "^2.0.0"
+static-ffmpeg = "^2.5"
+edge-tts = "^7.2"
+pydantic = "^2.0"
+
+[tool.poetry.group.dev.dependencies]
+poethepoet = "*"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poe.tasks]
+dev = "python scripts/dev.py"
+build = "python scripts/build.py"

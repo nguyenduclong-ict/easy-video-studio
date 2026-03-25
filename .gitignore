@@ -1,0 +1,7 @@
+.venv
+ui/node_modules/
+ui/dist/
+temp/
+output/
+__pycache__/
+.gitnexus
