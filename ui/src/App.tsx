@@ -11,6 +11,7 @@ import SettingsModal from "./components/SettingsModal";
 import Timeline from "./components/Timeline";
 import WelcomeScreen from "./components/WelcomeScreen";
 import { useTimeline } from "./hooks/useTimeline";
+import { debugLog, debugWarn } from "./utils/debug";
 import type {
   AISuggestion,
   FeatureConfig,
@@ -24,6 +25,71 @@ const emptyFeatureConfig = (): FeatureConfig => ({
   imageSearch: { providerId: "", model: "" },
   musicSearch: { providerId: "", model: "" },
 });
+
+const defaultAudioGenParams = {
+  voice: "vi-VN-HoaiMyNeural",
+  speed: "1",
+  pitch: 0,
+};
+
+const defaultCaptionParams = {
+  language: "vi-VN",
+  model: "small",
+};
+
+const defaultAiGenConfig = {
+  targetDuration: 30,
+};
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : null;
+
+function parseAiDefaults(rawDefaults: unknown) {
+  const defaults = asRecord(rawDefaults);
+  const tts = asRecord(defaults?.tts);
+  const caption = asRecord(defaults?.caption);
+  const whisper = asRecord(defaults?.whisper);
+  const imageSearch = asRecord(defaults?.imageSearch);
+
+  return {
+    audioGenParams: {
+      voice:
+        typeof tts?.voice === "string" && tts.voice.trim()
+          ? tts.voice
+          : defaultAudioGenParams.voice,
+      speed:
+        typeof tts?.speed === "string" && tts.speed.trim()
+          ? tts.speed
+          : defaultAudioGenParams.speed,
+      pitch:
+        typeof tts?.pitch === "number" && Number.isFinite(tts.pitch)
+          ? tts.pitch
+          : defaultAudioGenParams.pitch,
+    },
+    captionParams: {
+      language:
+        typeof caption?.language === "string" && caption.language.trim()
+          ? caption.language
+          : defaultCaptionParams.language,
+      model:
+        typeof caption?.model === "string" && caption.model.trim()
+          ? caption.model
+          : typeof whisper?.model === "string" && whisper.model.trim()
+            ? whisper.model
+            : defaultCaptionParams.model,
+    },
+    aiGenConfig: {
+      targetDuration:
+        typeof imageSearch?.targetDuration === "number" &&
+        Number.isFinite(imageSearch.targetDuration) &&
+        imageSearch.targetDuration > 0
+          ? imageSearch.targetDuration
+          : defaultAiGenConfig.targetDuration,
+    },
+  };
+}
 
 const App = () => {
   const [leftSidebarTab, setLeftSidebarTab] = useState("script");
@@ -46,15 +112,9 @@ const App = () => {
   const [settingsTab, setSettingsTab] = useState("providers");
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
-  const [aiGenConfig, setAiGenConfig] = useState({ targetDuration: 30 });
-  const [audioGenParams, setAudioGenParams] = useState({
-    voice: "vi-VN-HoaiMyNeural",
-    speed: "1",
-    pitch: 0,
-  });
-  const [captionParams, setCaptionParams] = useState({
-    language: "vi-VN",
-  });
+  const [aiGenConfig, setAiGenConfig] = useState(defaultAiGenConfig);
+  const [audioGenParams, setAudioGenParams] = useState(defaultAudioGenParams);
+  const [captionParams, setCaptionParams] = useState(defaultCaptionParams);
 
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
@@ -84,6 +144,17 @@ const App = () => {
   const hasLoadedSettingsRef = useRef(false);
   const settingsSnapshotRef = useRef<string>("");
 
+  const buildSettingsPayload = () => ({
+    providers,
+    featureConfig,
+    defaults: {
+      tts: audioGenParams,
+      caption: captionParams,
+      whisper: { model: captionParams.model },
+      imageSearch: { targetDuration: aiGenConfig.targetDuration },
+    },
+  });
+
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
@@ -95,12 +166,22 @@ const App = () => {
       if (!cancelled && res.success && res.data) {
         const nextProviders = res.data.providers ?? [];
         const nextFeatureConfig = res.data.featureConfig ?? emptyFeatureConfig();
+        const aiDefaults = parseAiDefaults(res.data.defaults);
         setProviders(nextProviders);
         setFeatureConfig(nextFeatureConfig);
+        setAudioGenParams(aiDefaults.audioGenParams);
+        setCaptionParams(aiDefaults.captionParams);
+        setAiGenConfig(aiDefaults.aiGenConfig);
         hasLoadedSettingsRef.current = true;
         settingsSnapshotRef.current = JSON.stringify({
           providers: nextProviders,
           featureConfig: nextFeatureConfig,
+          defaults: {
+            tts: aiDefaults.audioGenParams,
+            caption: aiDefaults.captionParams,
+            whisper: { model: aiDefaults.captionParams.model },
+            imageSearch: { targetDuration: aiDefaults.aiGenConfig.targetDuration },
+          },
         });
         return;
       }
@@ -159,16 +240,17 @@ const App = () => {
 
   useEffect(() => {
     if (!hasLoadedSettingsRef.current) return;
-    const snapshot = JSON.stringify({ providers, featureConfig });
+    const payload = buildSettingsPayload();
+    const snapshot = JSON.stringify(payload);
     if (snapshot === settingsSnapshotRef.current) return;
 
     void (async () => {
-      const res = await pyApi.saveSettings({ providers, featureConfig });
+      const res = await pyApi.saveSettings(payload);
       if (res.success) {
         settingsSnapshotRef.current = snapshot;
       }
     })();
-  }, [providers, featureConfig]);
+  }, [providers, featureConfig, audioGenParams, captionParams, aiGenConfig]);
 
   async function refreshRecentProjects() {
     try {
@@ -295,6 +377,7 @@ const App = () => {
   };
 
   const openRecentProject = async (projData: RecentProject) => {
+    setIsPlaying(false);
     const targetPath = projData.projectFilePath ?? projData.path;
     const res = await pyApi.loadProjectFromPath(targetPath);
     if (!res.success || !res.data) {
@@ -308,6 +391,7 @@ const App = () => {
 
   const closeProject = () => {
     setIsProjectMenuOpen(false);
+    setIsPlaying(false);
     setProject(null);
     setSelectedIds([]);
     setCurrentTime(0);
@@ -355,6 +439,7 @@ const App = () => {
   }, [project]);
 
   async function handleLoadProject() {
+    setIsPlaying(false);
     const res = await pyApi.loadProject();
     if (res?.success && res.data) {
       setProject(res.data);
@@ -413,12 +498,13 @@ const App = () => {
   }
 
   async function handleSaveSettings() {
-    const res = await pyApi.saveSettings({ providers, featureConfig });
+    const payload = buildSettingsPayload();
+    const res = await pyApi.saveSettings(payload);
     if (!res.success) {
       alert(res.error ?? "Could not save settings");
       return;
     }
-    settingsSnapshotRef.current = JSON.stringify({ providers, featureConfig });
+    settingsSnapshotRef.current = JSON.stringify(payload);
     hasLoadedSettingsRef.current = true;
     setIsSettingsModalOpen(false);
   }
@@ -466,12 +552,35 @@ const App = () => {
       }
 
       didSplit = true;
-      const left = { ...el, end: splitTime };
+      const sourceStart =
+        typeof el.sourceStart === "number" && Number.isFinite(el.sourceStart)
+          ? el.sourceStart
+          : 0;
+      const sourceEnd =
+        typeof el.sourceEnd === "number" && Number.isFinite(el.sourceEnd)
+          ? el.sourceEnd
+          : sourceStart + (el.end - el.start);
+      const splitOffset = splitTime - el.start;
+      const left = {
+        ...el,
+        end: splitTime,
+        sourceStart:
+          el.type === "audio" || el.type === "video" ? sourceStart : el.sourceStart,
+        sourceEnd:
+          el.type === "audio" || el.type === "video"
+            ? sourceStart + splitOffset
+            : el.sourceEnd,
+      };
       const right = {
         ...el,
         id: generateId("el"),
         start: splitTime,
         end: el.end,
+        sourceStart:
+          el.type === "audio" || el.type === "video"
+            ? sourceStart + splitOffset
+            : el.sourceStart,
+        sourceEnd: el.type === "audio" || el.type === "video" ? sourceEnd : el.sourceEnd,
       };
 
       nextElements.push(left, right);
@@ -578,6 +687,8 @@ const App = () => {
           name: res.filename ?? "Voice.mp3",
           start: currentTime,
           end: currentTime + (res.duration ?? 5),
+          sourceStart: 0,
+          sourceEnd: res.duration ?? 5,
           volume: 100,
           url: res.path,
         };
@@ -592,7 +703,13 @@ const App = () => {
         if (!selectedPath) {
           throw new Error("Bạn chưa chọn file đầu vào.");
         }
-        const res = await pyApi.runSTT(selectedPath, captionParams.language, "auto");
+        const res = await pyApi.runSTT(
+          selectedPath,
+          captionParams.language,
+          "auto",
+          false,
+          captionParams.model,
+        );
         if (!res.success) {
           throw new Error(res.error ?? "Could not extract script");
         }
@@ -614,7 +731,13 @@ const App = () => {
         if (!selectedAudio?.url) {
           throw new Error("Select one audio track before generating captions.");
         }
-        const res = await pyApi.runSTT(selectedAudio.url, captionParams.language, "audio");
+        const res = await pyApi.runSTT(
+          selectedAudio.url,
+          captionParams.language,
+          "audio",
+          true,
+          captionParams.model,
+        );
         if (!res.success || !res.segments) {
           throw new Error(res.error ?? "Caption generation failed");
         }
@@ -713,6 +836,18 @@ const App = () => {
       const importedElements = res.importedElements.map((element) => ({
         ...element,
         id: generateId("el"),
+        sourceStart:
+          (element.type === "audio" || element.type === "video") &&
+          typeof element.sourceStart !== "number"
+            ? 0
+            : element.sourceStart,
+        sourceEnd:
+          element.type === "audio" || element.type === "video"
+            ? typeof element.sourceEnd === "number"
+              ? element.sourceEnd
+              : (typeof element.sourceStart === "number" ? element.sourceStart : 0) +
+                (element.end - element.start)
+            : element.sourceEnd,
       }));
       setProject((prev) =>
         prev
@@ -732,6 +867,11 @@ const App = () => {
       setIsProcessingAI(false);
     }
   }
+
+  useEffect(() => {
+    setIsPlaying(false);
+    setCurrentTime(0);
+  }, [project?.id]);
 
   useEffect(() => {
     let animationFrame = 0;
@@ -766,21 +906,81 @@ const App = () => {
     (project?.elements ?? []).forEach((el) => {
       if ((el.type === "audio" || el.type === "video") && mediaRefs.current[el.id]) {
         const media = mediaRefs.current[el.id];
+        const mediaSrc = media.currentSrc || media.getAttribute("src") || "";
         media.muted = isPreviewMuted;
         media.volume = Math.max(0, Math.min((el.volume ?? 100) / 100, 1));
+        if (!mediaSrc) {
+          if (!media.paused) {
+            media.pause();
+          }
+          debugWarn("Playback", "Skip media because src is empty", {
+            id: el.id,
+            type: el.type,
+            currentTime,
+            start: el.start,
+            end: el.end,
+          });
+          return;
+        }
         if (isPlaying) {
           if (currentTime >= el.start && currentTime <= el.end) {
-            const expectedTime = currentTime - el.start;
+            const sourceStart =
+              typeof el.sourceStart === "number" && Number.isFinite(el.sourceStart)
+                ? el.sourceStart
+                : 0;
+            const expectedTime = sourceStart + (currentTime - el.start);
             if (Math.abs(media.currentTime - expectedTime) > 0.3) {
+              debugLog("Playback", "Seek media to expected time", {
+                id: el.id,
+                type: el.type,
+                from: media.currentTime,
+                to: expectedTime,
+                currentTime,
+                sourceStart,
+              });
               media.currentTime = expectedTime;
             }
             if (media.paused) {
-              media.play().catch(() => undefined);
+              debugLog("Playback", "Play media", {
+                id: el.id,
+                type: el.type,
+                src: mediaSrc,
+                currentTime,
+              });
+              media.play().catch((error: unknown) => {
+                if (error instanceof DOMException && error.name === "AbortError") {
+                  debugLog("Playback", "Play interrupted by pause (AbortError)", {
+                    id: el.id,
+                    type: el.type,
+                    src: mediaSrc,
+                    currentTime,
+                  });
+                  return;
+                }
+                debugWarn("Playback", "Media play failed", {
+                  id: el.id,
+                  type: el.type,
+                  src: mediaSrc,
+                  error,
+                });
+              });
             }
           } else if (!media.paused) {
+            debugLog("Playback", "Pause media (out of active range)", {
+              id: el.id,
+              type: el.type,
+              currentTime,
+              start: el.start,
+              end: el.end,
+            });
             media.pause();
           }
         } else if (!media.paused) {
+          debugLog("Playback", "Pause media (global isPlaying=false)", {
+            id: el.id,
+            type: el.type,
+            currentTime,
+          });
           media.pause();
         }
       }
@@ -810,6 +1010,20 @@ const App = () => {
       selectedElements.every((el) => el.type === "image" || el.type === "video"),
     [selectedIds, selectedElements],
   );
+
+  function handleOpenAIStudio() {
+    if (selectedIds.length === 1 && selectedElementData?.type === "audio") {
+      const targetDuration = Math.max(
+        1,
+        Number((selectedElementData.end - selectedElementData.start).toFixed(1)),
+      );
+      setAiGenConfig((prev) => ({
+        ...prev,
+        targetDuration,
+      }));
+    }
+    setIsAssetGenModalOpen(true);
+  }
 
   if (!project) {
     return (
@@ -855,7 +1069,7 @@ const App = () => {
           setLeftSidebarTab={setLeftSidebarTab}
           libraryFilter={libraryFilter}
           setLibraryFilter={setLibraryFilter}
-          setIsAssetGenModalOpen={setIsAssetGenModalOpen}
+          onOpenAIStudio={handleOpenAIStudio}
           onLibraryDragStart={(e, item) =>
             e.dataTransfer.setData("resource", JSON.stringify(item))
           }
@@ -900,9 +1114,15 @@ const App = () => {
         playheadRef={playheadRef}
         activeInteraction={activeInteraction}
         onTimelineMouseDown={(e) =>
-          handleTimelineMouseDown(e, setSelectionBox, setSelectedIds)
+          {
+            setIsPlaying(false);
+            handleTimelineMouseDown(e, setSelectionBox, setSelectedIds);
+          }
         }
-        onRulerMouseDown={handleRulerMouseDown}
+        onRulerMouseDown={(e) => {
+          setIsPlaying(false);
+          handleRulerMouseDown(e);
+        }}
         onInteractionStart={(e, id, type) =>
           handleInteractionStart(e, id, type, selectedIds)
         }

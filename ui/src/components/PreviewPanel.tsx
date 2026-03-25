@@ -1,4 +1,4 @@
-import React, { type RefObject } from "react";
+import React, { useEffect, useState, type RefObject } from "react";
 import {
   ChevronDown,
   Image as ImageIcon,
@@ -9,8 +9,10 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { pyApi } from "../api";
 import { ratioStyles } from "../constants";
 import type { Project } from "../types";
+import { debugLog, debugWarn } from "../utils/debug";
 
 interface PreviewPanelProps {
   project: Project;
@@ -41,15 +43,81 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
   onToggleFullscreen,
   previewContainerRef,
 }) => {
-  const activeVideo = project.elements.find(
+  const [mediaServerInfo, setMediaServerInfo] = useState<{
+    serverUrl: string;
+    token: string;
+  } | null>(null);
+
+  const toMediaSrc = (rawUrl: string | undefined): string | undefined => {
+    if (!rawUrl) return undefined;
+    if (/^(https?:|blob:|data:)/i.test(rawUrl)) {
+      return encodeURI(rawUrl);
+    }
+    if (!mediaServerInfo?.serverUrl || !mediaServerInfo.token) {
+      return undefined;
+    }
+    return `${mediaServerInfo.serverUrl}/media?path=${encodeURIComponent(rawUrl)}&token=${encodeURIComponent(mediaServerInfo.token)}`;
+  };
+
+  const elements = Array.isArray(project?.elements) ? project.elements : [];
+
+  useEffect(() => {
+    let cancelled = false;
+    let attempts = 0;
+    let timer: number | undefined;
+    const maxAttempts = 40;
+
+    const loadMediaServerInfo = async () => {
+      const result = await pyApi.getMediaServerInfo();
+      if (cancelled) return;
+      if (!result.success || !result.serverUrl || !result.token) {
+        debugWarn("PreviewPanel", "Failed to load media server info", {
+          error: result.error,
+          attempts,
+        });
+        if (attempts < maxAttempts) {
+          attempts += 1;
+          timer = window.setTimeout(() => {
+            void loadMediaServerInfo();
+          }, 250);
+        }
+        return;
+      }
+      debugLog("PreviewPanel", "Loaded media server info", {
+        serverUrl: result.serverUrl,
+      });
+      setMediaServerInfo({
+        serverUrl: result.serverUrl,
+        token: result.token,
+      });
+    };
+
+    const onBridgeReady = () => {
+      attempts = 0;
+      void loadMediaServerInfo();
+    };
+
+    void loadMediaServerInfo();
+    window.addEventListener("pywebviewready", onBridgeReady);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pywebviewready", onBridgeReady);
+      if (timer) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, []);
+
+  const activeVideo = elements.find(
     (el) =>
       el.type === "video" && currentTime >= el.start && currentTime <= el.end,
   );
-  const activeImage = project.elements.find(
+  const activeImage = elements.find(
     (el) =>
       el.type === "image" && currentTime >= el.start && currentTime <= el.end,
   );
-  const activeCaption = project.elements.find(
+  const activeCaption = elements.find(
     (el) =>
       el.type === "caption" && currentTime >= el.start && currentTime <= el.end,
   );
@@ -64,13 +132,18 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
           <div
             className={`${ratioStyles[aspectRatio]} bg-slate-900 shadow-[0_0_120px_rgba(0,0,0,1)] rounded-none overflow-hidden flex flex-col relative group/preview transition-all duration-500`}
           >
-            <div className="hidden">
-              {project.elements.map((el) => {
+            <div className="absolute w-0 h-0 overflow-hidden opacity-0 pointer-events-none">
+              {elements.map((el) => {
                 if (el.type === "audio" && el.url) {
+                  const mediaSrc = toMediaSrc(el.url);
+                  if (!mediaSrc) {
+                    return null;
+                  }
                   return (
                     <audio
                       key={el.id}
-                      src={el.url}
+                      src={mediaSrc}
+                      preload="auto"
                       ref={(ref) => {
                         if (ref) mediaRefs.current[el.id] = ref;
                         else delete mediaRefs.current[el.id];
@@ -83,9 +156,9 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
             </div>
 
             <div className="flex-1 flex items-center justify-center bg-black">
-              {activeVideo?.url ? (
+              {activeVideo?.url && toMediaSrc(activeVideo.url) ? (
                 <video
-                  src={activeVideo.url}
+                  src={toMediaSrc(activeVideo.url)}
                   ref={(ref) => {
                     // eslint-disable-next-line react-hooks/immutability
                     if (ref) mediaRefs.current[activeVideo.id] = ref;
@@ -95,9 +168,9 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
                   muted={isMuted}
                   playsInline
                 />
-              ) : activeImage?.url ? (
+              ) : activeImage?.url && toMediaSrc(activeImage.url) ? (
                 <img
-                  src={activeImage.url}
+                  src={toMediaSrc(activeImage.url)}
                   className="w-full h-full object-cover animate-in fade-in"
                   alt={activeImage.name ?? "scene"}
                 />

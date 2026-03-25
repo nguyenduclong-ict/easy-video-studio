@@ -1,4 +1,4 @@
-import React from "react";
+﻿import React from "react";
 import {
   Image as ImageIcon,
   Layers,
@@ -79,29 +79,58 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               </div>
             </div>
             {selectedIds.length === 1 && (
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  label="Bắt đầu (s)"
-                  type="number"
-                  step="0.1"
-                  value={selectedElementData?.start.toFixed(1)}
-                  onChange={(e) =>
-                    onUpdateElement(selectedElementData!.id, {
-                      start: parseFloat(e.target.value),
-                    })
-                  }
-                />
-                <Input
-                  label="Kết thúc (s)"
-                  type="number"
-                  step="0.1"
-                  value={selectedElementData?.end.toFixed(1)}
-                  onChange={(e) =>
-                    onUpdateElement(selectedElementData!.id, {
-                      end: parseFloat(e.target.value),
-                    })
-                  }
-                />
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    label="Bắt đầu (s)"
+                    type="number"
+                    step="0.1"
+                    value={selectedElementData?.start.toFixed(1)}
+                    onChange={(e) =>
+                      onUpdateElement(selectedElementData!.id, {
+                        start: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                  <Input
+                    label="Kết thúc (s)"
+                    type="number"
+                    step="0.1"
+                    value={selectedElementData?.end.toFixed(1)}
+                    onChange={(e) =>
+                      onUpdateElement(selectedElementData!.id, {
+                        end: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+                {(selectedElementData?.type === "audio" ||
+                  selectedElementData?.type === "video") && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Source Start (s)"
+                      type="number"
+                      step="0.1"
+                      value={(selectedElementData?.sourceStart ?? 0).toFixed(1)}
+                      onChange={(e) =>
+                        onUpdateElement(selectedElementData!.id, {
+                          sourceStart: parseFloat(e.target.value),
+                        })
+                      }
+                    />
+                    <Input
+                      label="Source End (s)"
+                      type="number"
+                      step="0.1"
+                      value={(selectedElementData?.sourceEnd ?? 0).toFixed(1)}
+                      onChange={(e) =>
+                        onUpdateElement(selectedElementData!.id, {
+                          sourceEnd: parseFloat(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import mimetypes
 import os
 import re
@@ -38,7 +37,13 @@ SUGGESTION_SCHEMA = {
                     "suggestedStart": {"type": "number"},
                     "suggestedEnd": {"type": "number"},
                 },
-                "required": ["title", "url", "reason", "suggestedStart", "suggestedEnd"],
+                "required": [
+                    "title",
+                    "url",
+                    "reason",
+                    "suggestedStart",
+                    "suggestedEnd",
+                ],
             },
         }
     },
@@ -64,7 +69,9 @@ def _build_prompt(kind: str, script: str, target_duration: int) -> tuple[str, st
     return system_prompt, user_prompt
 
 
-def _normalize_suggestion(item: dict[str, Any], kind: str, index: int) -> dict[str, Any]:
+def _normalize_suggestion(
+    item: dict[str, Any], kind: str, index: int
+) -> dict[str, Any]:
     return {
         "id": f"{kind}-{index}",
         "kind": kind,
@@ -128,7 +135,9 @@ def validate_remote_asset(url: str, kind: str) -> dict[str, Any]:
     return {"valid": True, "contentType": content_type}
 
 
-def _search(kind: str, script: str, target_duration: int, feature_name: str) -> dict[str, Any]:
+def _search(
+    kind: str, script: str, target_duration: int, feature_name: str
+) -> dict[str, Any]:
     provider_config = resolve_feature_provider(feature_name)
     provider = create_provider(provider_config["type"])
     system_prompt, user_prompt = _build_prompt(kind, script, target_duration)
@@ -139,8 +148,8 @@ def _search(kind: str, script: str, target_duration: int, feature_name: str) -> 
         response_schema=SUGGESTION_SCHEMA,
     )
     items = result.get("items", result if isinstance(result, list) else [])
-    suggestions = []
-    failures = []
+    suggestions: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
     for index, item in enumerate(items):
         if not isinstance(item, dict):
             failures.append({"index": index, "error": "Suggestion is not an object"})
@@ -157,7 +166,9 @@ def _search(kind: str, script: str, target_duration: int, feature_name: str) -> 
         else:
             suggestion["status"] = "invalid"
             suggestion["validationError"] = validation["error"]
-            failures.append({"index": index, "error": validation["error"], "item": suggestion})
+            failures.append(
+                {"index": index, "error": validation["error"], "item": suggestion}
+            )
     return {
         "success": True,
         "suggestions": suggestions,
@@ -192,7 +203,9 @@ def _guess_extension(url: str, content_type: str | None) -> str:
 
 
 def _project_asset_dir(project: dict[str, Any], kind: str) -> Path:
-    base_dir = project.get("path") or os.path.join(PROJECTS_DIR, project.get("id", "project"))
+    base_dir = project.get("path") or os.path.join(
+        PROJECTS_DIR, project.get("id", "project")
+    )
     asset_dir = Path(base_dir) / "assets" / ("images" if kind == "image" else "audio")
     asset_dir.mkdir(parents=True, exist_ok=True)
     return asset_dir
@@ -213,28 +226,38 @@ def _download_file(url: str, destination: Path) -> dict[str, Any]:
     return {"success": True, "contentType": content_type}
 
 
-def download_suggested_assets(items: list[dict[str, Any]], project: dict[str, Any]) -> dict[str, Any]:
+def download_suggested_assets(
+    items: list[dict[str, Any]], project: dict[str, Any]
+) -> dict[str, Any]:
     imported_elements = []
     failed_items = []
 
     for index, item in enumerate(items):
         kind = item.get("kind")
         if kind not in {"image", "audio"}:
-            failed_items.append({"index": index, "error": "Unsupported asset kind", "item": item})
+            failed_items.append(
+                {"index": index, "error": "Unsupported asset kind", "item": item}
+            )
             continue
 
         validation = validate_remote_asset(item.get("url", ""), kind)
         if not validation["valid"]:
-            failed_items.append({"index": index, "error": validation["error"], "item": item})
+            failed_items.append(
+                {"index": index, "error": validation["error"], "item": item}
+            )
             continue
 
         asset_dir = _project_asset_dir(project, kind)
         extension = _guess_extension(item["url"], validation.get("contentType"))
-        filename = f"{_slugify(item.get('title', f'{kind}-{index}'))}-{index}{extension}"
+        filename = (
+            f"{_slugify(item.get('title', f'{kind}-{index}'))}-{index}{extension}"
+        )
         destination = asset_dir / filename
         download = _download_file(item["url"], destination)
         if not download["success"]:
-            failed_items.append({"index": index, "error": download["error"], "item": item})
+            failed_items.append(
+                {"index": index, "error": download["error"], "item": item}
+            )
             continue
 
         imported_elements.append(

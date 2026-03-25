@@ -11,6 +11,7 @@ import webview
 
 from src.api import ai_search, render, stt, tts
 from src.core import project
+from src.core.media_server import MediaServer
 from src.core.settings import get_settings, save_settings
 
 
@@ -27,9 +28,28 @@ FOLDER_DIALOG_KIND = _get_dialog_kind("FOLDER", "FOLDER_DIALOG")
 
 
 class Api:
-    def __init__(self):
+    def __init__(self, media_server: MediaServer | None = None):
         self._is_maximized = False
         self._restore_rect = None
+        self._media_server = media_server
+
+    def _allow_media_path(self, path: str | None) -> None:
+        if not self._media_server or not path:
+            return
+        self._media_server.allow_path(path)
+
+    def _allow_project_from_result(self, result: dict) -> None:
+        if not result.get("success"):
+            return
+        data = result.get("data")
+        if isinstance(data, dict):
+            project_path = data.get("path")
+            if isinstance(project_path, str):
+                self._allow_media_path(project_path)
+
+        project_file_path = result.get("projectFilePath")
+        if isinstance(project_file_path, str):
+            self._allow_media_path(project_file_path)
 
     def _get_windows_scale_factor(self) -> float:
         if sys.platform != "win32":
@@ -142,7 +162,9 @@ class Api:
             return {"success": False, "error": str(exc)}
 
     def create_project(self, name: str, base_path: str, aspect_ratio: str = "9:16"):
-        return project.create_project(name, base_path, aspect_ratio)
+        result = project.create_project(name, base_path, aspect_ratio)
+        self._allow_project_from_result(result)
+        return result
 
     def list_recent_projects(self):
         return project.list_recent_projects()
@@ -150,7 +172,9 @@ class Api:
     def load_project_from_path(self, path: str):
         if not path:
             return {"success": False, "error": "Path is empty"}
-        return project.load_project_from_path(path)
+        result = project.load_project_from_path(path)
+        self._allow_project_from_result(result)
+        return result
 
     def save_project(self, data: str):
         try:
@@ -161,6 +185,7 @@ class Api:
             project_path = parsed_data.get("path")
             if not isinstance(project_path, str) or not project_path.strip():
                 return {"success": False, "error": "Project path is empty"}
+            self._allow_media_path(project_path)
 
             path = os.path.join(project_path, "project.json")
             result = project.save_project(path, parsed_data)
@@ -175,6 +200,7 @@ class Api:
             parsed_data = json.loads(data)
             if not path:
                 return {"success": False, "error": "Path is empty"}
+            self._allow_media_path(path)
             result = project.save_project(path, parsed_data)
             if result.get("success"):
                 project.register_recent_project(parsed_data, path)
@@ -188,7 +214,9 @@ class Api:
         )
         if not path:
             return {"success": False, "error": "Cancelled"}
-        return project.load_project_from_path(path)
+        result = project.load_project_from_path(path)
+        self._allow_project_from_result(result)
+        return result
 
     def delete_project_assets(self, paths_json: str, project_path: str):
         try:
@@ -254,6 +282,18 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+    def get_media_server_info(self):
+        try:
+            if not self._media_server:
+                return {"success": False, "error": "Media server is not available"}
+            return {
+                "success": True,
+                "serverUrl": self._media_server.base_url,
+                "token": self._media_server.token,
+            }
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def export_video(self, elements_json: str, config_json: str):
         return render.render_video(elements_json, config_json)
 
@@ -267,13 +307,30 @@ class Api:
     ):
         return tts.generate_speech(text, voice, speed, pitch, output_dir)
 
-    def run_stt(self, input_path: str, language: str, mode: str = "auto"):
+    def run_stt(
+        self,
+        input_path: str,
+        language: str,
+        mode: str = "auto",
+        include_segments: bool = True,
+        model_name: str = "small",
+    ):
         try:
             if mode == "auto":
                 mode = self._infer_stt_mode(input_path)
             if mode == "video":
-                return stt.transcribe_video(input_path, language)
-            return stt.transcribe_audio(input_path, language)
+                return stt.transcribe_video(
+                    input_path,
+                    language,
+                    model_name=model_name,
+                    include_segments=include_segments,
+                )
+            return stt.transcribe_audio(
+                input_path,
+                language,
+                model_name=model_name,
+                include_segments=include_segments,
+            )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 

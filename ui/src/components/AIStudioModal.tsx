@@ -22,8 +22,10 @@ interface AIStudioModalProps {
   setAudioGenParams: React.Dispatch<
     React.SetStateAction<{ voice: string; speed: string; pitch: number }>
   >;
-  captionParams: { language: string };
-  setCaptionParams: React.Dispatch<React.SetStateAction<{ language: string }>>;
+  captionParams: { language: string; model: string };
+  setCaptionParams: React.Dispatch<
+    React.SetStateAction<{ language: string; model: string }>
+  >;
   aiGenConfig: { targetDuration: number };
   setAiGenConfig: React.Dispatch<React.SetStateAction<{ targetDuration: number }>>;
   onAITask: (task: "extract" | "caption" | "image" | "audio" | "voice") => void;
@@ -203,6 +205,25 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             </div>
             <ChevronRight size={12} className="text-slate-700" />
           </button>
+          <div className="rounded-xl border border-slate-700/50 bg-slate-900/40 p-2.5">
+            <Select
+              label="Model STT"
+              value={captionParams.model}
+              onChange={(e) =>
+                setCaptionParams((prev) => ({
+                  ...prev,
+                  model: e.target.value,
+                }))
+              }
+              options={[
+                { label: "tiny", value: "tiny" },
+                { label: "base", value: "base" },
+                { label: "small", value: "small" },
+                { label: "medium", value: "medium" },
+                { label: "large", value: "large" },
+              ]}
+            />
+          </div>
 
           {isAudioSelected && (
             <div className="p-2.5 rounded-2xl bg-slate-800/40 border border-blue-500/30 space-y-2 border-l-2 border-l-blue-500 shadow-sm">

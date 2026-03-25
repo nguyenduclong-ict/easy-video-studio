@@ -157,7 +157,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();
-                  addModel(provider.id, modelDraftByProvider[provider.id] ?? "");
+                  addModel(
+                    provider.id,
+                    modelDraftByProvider[provider.id] ?? "",
+                  );
                 }}
               />
               <div className="min-h-7 flex flex-wrap gap-2">
@@ -199,7 +202,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
                 <Input
                   label="Endpoint tùy chỉnh"
-                  placeholder="Ví dụ: https://api.openai.com/v1 hoặc http://localhost:11434/v1"
+                  placeholder="Ví dụ: https://api.openai.com/v1/chat/completions"
                   value={provider.endpoint}
                   onChange={(e) =>
                     onUpdateProvider(provider.id, "endpoint", e.target.value)
@@ -238,77 +241,80 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               ))}
             </div>
           </div>
-          {(Object.keys(featureLabels) as Array<keyof FeatureConfig>).map((key) => {
-            const selectedProvider = providers.find(
-              (provider) => provider.id === featureConfig[key].providerId,
-            );
-            const providerOptions = noProviders
-              ? [{ label: "Chưa có provider", value: "" }]
-              : [
-                  { label: "Chọn provider", value: "" },
-                  ...providers.map((provider) => ({
-                    label: provider.name,
-                    value: provider.id,
-                  })),
-                ];
-            const modelOptions =
-              selectedProvider?.models.map((model) => ({
-                label: model,
-                value: model,
-              })) ?? [];
-            const modelDisabled = noProviders || !selectedProvider;
+          {(Object.keys(featureLabels) as Array<keyof FeatureConfig>).map(
+            (key) => {
+              const selectedProvider = providers.find(
+                (provider) => provider.id === featureConfig[key].providerId,
+              );
+              const providerOptions = noProviders
+                ? [{ label: "Chưa có provider", value: "" }]
+                : [
+                    { label: "Chọn provider", value: "" },
+                    ...providers.map((provider) => ({
+                      label: provider.name,
+                      value: provider.id,
+                    })),
+                  ];
+              const modelOptions =
+                selectedProvider?.models.map((model) => ({
+                  label: model,
+                  value: model,
+                })) ?? [];
+              const modelDisabled = noProviders || !selectedProvider;
 
-            return (
-              <div
-                key={key}
-                className="p-4 bg-slate-950/50 border border-slate-800 rounded-xl space-y-4 text-white"
-              >
-                <div className="text-slate-300 font-black uppercase text-[9px] border-b border-slate-800 pb-2">
-                  {featureLabels[key]}
+              return (
+                <div
+                  key={key}
+                  className="p-4 bg-slate-950/50 border border-slate-800 rounded-xl space-y-4 text-white"
+                >
+                  <div className="text-slate-300 font-black uppercase text-[9px] border-b border-slate-800 pb-2">
+                    {featureLabels[key]}
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <Select
+                      label="Provider"
+                      value={featureConfig[key].providerId}
+                      disabled={noProviders}
+                      onChange={(e) =>
+                        setFeatureConfig((prev) => ({
+                          ...prev,
+                          [key]: {
+                            ...prev[key],
+                            providerId: e.target.value,
+                            model:
+                              providers.find(
+                                (provider) => provider.id === e.target.value,
+                              )?.models[0] ?? "",
+                          },
+                        }))
+                      }
+                      options={providerOptions}
+                    />
+                    <Select
+                      label="Model"
+                      value={featureConfig[key].model}
+                      disabled={modelDisabled}
+                      onChange={(e) =>
+                        setFeatureConfig((prev) => ({
+                          ...prev,
+                          [key]: { ...prev[key], model: e.target.value },
+                        }))
+                      }
+                      options={
+                        modelOptions.length > 0
+                          ? modelOptions
+                          : noProviders
+                            ? [{ label: "Chưa có provider", value: "" }]
+                            : !selectedProvider
+                              ? [{ label: "Chưa chọn provider", value: "" }]
+                              : [{ label: "Provider chưa có model", value: "" }]
+                      }
+                    />
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <Select
-                    label="Provider"
-                    value={featureConfig[key].providerId}
-                    disabled={noProviders}
-                    onChange={(e) =>
-                      setFeatureConfig((prev) => ({
-                        ...prev,
-                        [key]: {
-                          ...prev[key],
-                          providerId: e.target.value,
-                          model:
-                            providers.find((provider) => provider.id === e.target.value)
-                              ?.models[0] ?? "",
-                        },
-                      }))
-                    }
-                    options={providerOptions}
-                  />
-                  <Select
-                    label="Model"
-                    value={featureConfig[key].model}
-                    disabled={modelDisabled}
-                    onChange={(e) =>
-                      setFeatureConfig((prev) => ({
-                        ...prev,
-                        [key]: { ...prev[key], model: e.target.value },
-                      }))
-                    }
-                    options={
-                      modelOptions.length > 0
-                        ? modelOptions
-                        : noProviders
-                          ? [{ label: "Chưa có provider", value: "" }]
-                          : !selectedProvider
-                            ? [{ label: "Chưa chọn provider", value: "" }]
-                            : [{ label: "Provider chưa có model", value: "" }]
-                    }
-                  />
-                </div>
-              </div>
-            );
-          })}
+              );
+            },
+          )}
         </div>
       )}
     </ModalFrame>

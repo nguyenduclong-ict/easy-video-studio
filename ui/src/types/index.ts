@@ -5,6 +5,8 @@ export interface ProjectElement {
   name?: string;
   start: number;
   end: number;
+  sourceStart?: number;
+  sourceEnd?: number;
   url?: string;
   text?: string;
   track?: string;

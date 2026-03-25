@@ -36,7 +36,7 @@ interface LeftSidebarProps {
   setLeftSidebarTab: (v: string) => void;
   libraryFilter: string;
   setLibraryFilter: (v: string) => void;
-  setIsAssetGenModalOpen: (v: boolean) => void;
+  onOpenAIStudio: () => void;
   onLibraryDragStart: (e: React.DragEvent, item: Record<string, unknown>) => void;
 }
 
@@ -47,7 +47,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   setLeftSidebarTab,
   libraryFilter,
   setLibraryFilter,
-  setIsAssetGenModalOpen,
+  onOpenAIStudio,
   onLibraryDragStart,
 }) => {
   return (
@@ -72,7 +72,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
             <SectionHeader icon={FileText} title="Kịch bản">
               <IconButton
                 icon={Sparkles}
-                onClick={() => setIsAssetGenModalOpen(true)}
+                onClick={onOpenAIStudio}
                 title="AI Studio"
               />
             </SectionHeader>

@@ -17,6 +17,8 @@ torch = {version = "2.5.1+cu121", source = "pytorch-cu121"}
 
 [tool.poetry.group.dev.dependencies]
 poethepoet = "*"
+ruff = "^0.15.7"
+pyrefly = "^0.58.0"
 
 [[tool.poetry.source]]
 name = "pytorch-cu121"
@@ -31,6 +33,9 @@ build-backend = "poetry.core.masonry.api"
 dev = "python scripts/dev.py"
 build = "python scripts/build.py"
 re-index = "npx gitnexus analyze --embeddings"
+lint = "ruff check . --fix"
+typecheck = "pyrefly check ."
+format = "ruff format ."
 
 
 [tool.pyrefly]

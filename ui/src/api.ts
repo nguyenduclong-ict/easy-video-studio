@@ -19,6 +19,13 @@ interface SettingsResponse {
   error?: string;
 }
 
+interface MediaServerInfoResponse {
+  success: boolean;
+  serverUrl?: string;
+  token?: string;
+  error?: string;
+}
+
 declare global {
   interface Window {
     pywebview?: {
@@ -85,6 +92,8 @@ declare global {
           inputPath: string,
           language: string,
           mode: "auto" | "audio" | "video",
+          includeSegments?: boolean,
+          modelName?: string,
         ): Promise<{
           success: boolean;
           text?: string;
@@ -135,6 +144,7 @@ declare global {
         open_folder(
           path: string,
         ): Promise<{ success: boolean; error?: string }>;
+        get_media_server_info(): Promise<MediaServerInfoResponse>;
         delete_project_assets(
           paths: string,
           projectPath: string,
@@ -149,6 +159,8 @@ declare global {
   }
 }
 
+const getBridgeApi = () => window.pywebview!.api;
+
 export const pyApi = {
   isReady: () =>
     typeof window !== "undefined" &&
@@ -156,84 +168,72 @@ export const pyApi = {
     typeof window.pywebview?.api !== "undefined",
 
   async minimizeWindow() {
-    if (this.isReady()) return await window.pywebview!.api.minimize_window();
+    return await getBridgeApi().minimize_window();
   },
   async maximizeWindow() {
-    if (this.isReady()) return await window.pywebview!.api.maximize_window();
+    return await getBridgeApi().maximize_window();
   },
   async closeWindow() {
-    if (this.isReady()) return await window.pywebview!.api.close_window();
+    return await getBridgeApi().close_window();
   },
   async openFolder(path: string) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.open_folder(path);
+    return await getBridgeApi().open_folder(path);
+  },
+  async getMediaServerInfo() {
+    const api = getBridgeApi() as unknown as {
+      get_media_server_info?: () => Promise<MediaServerInfoResponse>;
+      getMediaServerInfo?: () => Promise<MediaServerInfoResponse>;
+    };
+    if (typeof api.get_media_server_info === "function") {
+      return await api.get_media_server_info();
+    }
+    if (typeof api.getMediaServerInfo === "function") {
+      return await api.getMediaServerInfo();
+    }
+    return {
+      success: false,
+      error: "Bridge missing get_media_server_info/getMediaServerInfo",
+    } satisfies MediaServerInfoResponse;
   },
   async deleteProjectAssets(paths: string[], projectPath: string) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.delete_project_assets(
+    return await getBridgeApi().delete_project_assets(
       JSON.stringify(paths),
       projectPath,
     );
   },
   async selectSourceVideo() {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.select_source_video();
+    return await getBridgeApi().select_source_video();
   },
   async getAppInfo() {
-    if (!this.isReady()) return null;
-    return await window.pywebview!.api.get_app_info();
+    return await getBridgeApi().get_app_info();
   },
   async saveProject(projectState: Project | null) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.save_project(JSON.stringify(projectState));
+    return await getBridgeApi().save_project(JSON.stringify(projectState));
   },
   async saveProjectToPath(projectState: Project | null, path: string) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.save_project_to_path(
+    return await getBridgeApi().save_project_to_path(
       JSON.stringify(projectState),
       path,
     );
   },
   async loadProject() {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.load_project();
+    return await getBridgeApi().load_project();
   },
   async createProject(name: string, basePath: string, aspectRatio: string) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.create_project(name, basePath, aspectRatio);
+    return await getBridgeApi().create_project(name, basePath, aspectRatio);
   },
   async selectProjectDirectory() {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.select_project_directory();
+    return await getBridgeApi().select_project_directory();
   },
   async listRecentProjects() {
-    if (
-      !this.isReady() ||
-      typeof window.pywebview?.api?.list_recent_projects !== "function"
-    ) {
+    const api = getBridgeApi();
+    if (typeof api.list_recent_projects !== "function") {
       return { success: false, error: "Bridge not ready" };
     }
-    return await window.pywebview!.api.list_recent_projects();
+    return await api.list_recent_projects();
   },
   async loadProjectFromPath(path: string) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app" };
-    }
-    return await window.pywebview!.api.load_project_from_path(path);
+    return await getBridgeApi().load_project_from_path(path);
   },
   async runTTS(
     text: string,
@@ -242,9 +242,7 @@ export const pyApi = {
     pitch: number,
     outputDir?: string,
   ) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.run_tts(
+    return await getBridgeApi().run_tts(
       text,
       voice,
       speed,
@@ -256,48 +254,50 @@ export const pyApi = {
     inputPath: string,
     language: string,
     mode: "auto" | "audio" | "video",
+    includeSegments = true,
+    modelName = "small",
   ) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.run_stt(inputPath, language, mode);
+    return await getBridgeApi().run_stt(
+      inputPath,
+      language,
+      mode,
+      includeSegments,
+      modelName,
+    );
   },
   async exportVideo(elements: ProjectElement[], config: Record<string, unknown>) {
-    if (!this.isReady()) {
-      return { success: false, error: "Not running in desktop app", path: "" };
-    }
-    return await window.pywebview!.api.export_video(
+    return await getBridgeApi().export_video(
       JSON.stringify(elements),
       JSON.stringify(config),
     );
   },
   async getSettings() {
-    if (!this.isReady()) {
-      return {
-        success: false,
-        error: "Bridge not ready",
-      } satisfies SettingsResponse;
+    const api = getBridgeApi() as unknown as {
+      get_settings?: () => Promise<SettingsResponse>;
+      getSettings?: () => Promise<SettingsResponse>;
+    };
+    if (typeof api.get_settings === "function") {
+      return await api.get_settings();
     }
-    return await window.pywebview!.api.get_settings();
+    if (typeof api.getSettings === "function") {
+      return await api.getSettings();
+    }
+    return {
+      success: false,
+      error: "Bridge missing get_settings/getSettings",
+    } satisfies SettingsResponse;
   },
   async saveSettings(settings: SettingsPayload) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.save_settings(JSON.stringify(settings));
+    return await getBridgeApi().save_settings(JSON.stringify(settings));
   },
   async searchImages(script: string, targetDuration: number) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.search_images(script, targetDuration);
+    return await getBridgeApi().search_images(script, targetDuration);
   },
   async searchMusic(script: string, targetDuration: number) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.search_music(script, targetDuration);
+    return await getBridgeApi().search_music(script, targetDuration);
   },
   async downloadSuggestedAssets(items: AISuggestion[], project: Project) {
-    if (!this.isReady())
-      return { success: false, error: "Not running in desktop app" };
-    return await window.pywebview!.api.download_suggested_assets(
+    return await getBridgeApi().download_suggested_assets(
       JSON.stringify(items),
       JSON.stringify(project),
     );

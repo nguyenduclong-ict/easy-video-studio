@@ -8,6 +8,8 @@ interface InteractionState {
   initialX?: number;
   initialStart?: number;
   initialEnd?: number;
+  initialSourceStart?: number;
+  initialSourceEnd?: number;
 }
 
 interface SelectionBox {
@@ -46,9 +48,27 @@ export function useTimeline({
   setCurrentTime,
   draftElement,
 }: UseTimelineOptions) {
+  const MIN_ELEMENT_DURATION = 0.2;
   const interactionRef = useRef<InteractionState | null>(null);
   const isDraggingPlayhead = useRef(false);
   const isBoxSelecting = useRef(false);
+
+  const isTrimmableMedia = (el: ProjectElement) =>
+    el.type === "audio" || el.type === "video";
+
+  const normalizeSourceWindow = (el: ProjectElement) => {
+    const start =
+      typeof el.sourceStart === "number" && Number.isFinite(el.sourceStart)
+        ? el.sourceStart
+        : 0;
+    const timelineDuration = Math.max(MIN_ELEMENT_DURATION, el.end - el.start);
+    const endRaw =
+      typeof el.sourceEnd === "number" && Number.isFinite(el.sourceEnd)
+        ? el.sourceEnd
+        : start + timelineDuration;
+    const end = Math.max(start + MIN_ELEMENT_DURATION, endRaw);
+    return { start, end };
+  };
 
   const updateTimeFromMouse = useCallback(
     (e: MouseEvent | React.MouseEvent) => {
@@ -98,8 +118,26 @@ export function useTimeline({
       initialX: e.clientX,
       initialStart: element.start,
       initialEnd: element.end,
+      ...(isTrimmableMedia(element)
+        ? (() => {
+            const sourceWindow = normalizeSourceWindow(element);
+            return {
+              initialSourceStart: sourceWindow.start,
+              initialSourceEnd: sourceWindow.end,
+            };
+          })()
+        : {}),
     };
-    setDraftElement({ ...element });
+    if (isTrimmableMedia(element)) {
+      const sourceWindow = normalizeSourceWindow(element);
+      setDraftElement({
+        ...element,
+        sourceStart: sourceWindow.start,
+        sourceEnd: sourceWindow.end,
+      });
+    } else {
+      setDraftElement({ ...element });
+    }
     setActiveInteraction(type);
   }
 
@@ -147,6 +185,14 @@ export function useTimeline({
       id: generateId("el"),
       start: startTime,
       end: startTime + 5,
+      sourceStart:
+        (trackType || item.type) === "audio" || (trackType || item.type) === "video"
+          ? 0
+          : undefined,
+      sourceEnd:
+        (trackType || item.type) === "audio" || (trackType || item.type) === "video"
+          ? 5
+          : undefined,
       volume: item.type === "audio" ? 100 : 0,
       type: trackType || item.type,
       subType:
@@ -180,30 +226,93 @@ export function useTimeline({
       }
       if (!interactionRef.current) return;
 
-      const { id, type, initialX, initialStart, initialEnd } =
+      const {
+        id,
+        type,
+        initialX,
+        initialStart,
+        initialEnd,
+        initialSourceStart,
+        initialSourceEnd,
+      } =
         interactionRef.current!;
       const deltaSeconds = (e.clientX - (initialX ?? 0)) / PIXELS_PER_SECOND;
       requestAnimationFrame(() => {
         setDraftElement((prev) => {
           if (!prev || prev.id !== id) return null;
+          const mediaTrimEnabled = isTrimmableMedia(prev);
+          const initialWindowStart =
+            typeof initialSourceStart === "number" && Number.isFinite(initialSourceStart)
+              ? initialSourceStart
+              : 0;
+          const initialWindowEnd =
+            typeof initialSourceEnd === "number" && Number.isFinite(initialSourceEnd)
+              ? initialSourceEnd
+              : initialWindowStart +
+                Math.max(MIN_ELEMENT_DURATION, (initialEnd ?? 0) - (initialStart ?? 0));
+
           if (type === "move") {
             const dur = initialEnd! - initialStart!;
             const newStart = Math.max(0, initialStart! + deltaSeconds);
             return { ...prev, start: newStart, end: newStart + dur };
           }
-          if (type === "resize-start")
+          if (type === "resize-start") {
+            if (mediaTrimEnabled) {
+              const requestedStart = Math.max(
+                0,
+                Math.min(prev.end - MIN_ELEMENT_DURATION, initialStart! + deltaSeconds),
+              );
+              const requestedShift = requestedStart - initialStart!;
+              const maxSourceStart = initialWindowEnd - MIN_ELEMENT_DURATION;
+              const nextSourceStart = Math.max(
+                0,
+                Math.min(maxSourceStart, initialWindowStart + requestedShift),
+              );
+              const appliedShift = nextSourceStart - initialWindowStart;
+              const nextStart = Math.max(0, initialStart! + appliedShift);
+              return {
+                ...prev,
+                start: nextStart,
+                sourceStart: nextSourceStart,
+                sourceEnd: initialWindowEnd,
+              };
+            }
             return {
               ...prev,
               start: Math.max(
                 0,
-                Math.min(prev.end - 0.2, initialStart! + deltaSeconds),
+                Math.min(prev.end - MIN_ELEMENT_DURATION, initialStart! + deltaSeconds),
               ),
             };
-          if (type === "resize-end")
+          }
+          if (type === "resize-end") {
+            if (mediaTrimEnabled) {
+              const requestedEnd = Math.max(
+                prev.start + MIN_ELEMENT_DURATION,
+                initialEnd! + deltaSeconds,
+              );
+              const requestedDelta = requestedEnd - initialEnd!;
+              const nextSourceEnd = Math.max(
+                initialWindowStart + MIN_ELEMENT_DURATION,
+                initialWindowEnd + requestedDelta,
+              );
+              const appliedDelta = nextSourceEnd - initialWindowEnd;
+              const nextEnd = Math.max(
+                prev.start + MIN_ELEMENT_DURATION,
+                initialEnd! + appliedDelta,
+              );
+              return {
+                ...prev,
+                end: nextEnd,
+                sourceStart: initialWindowStart,
+                sourceEnd: nextSourceEnd,
+              };
+            }
             return {
               ...prev,
-              end: Math.max(prev.start + 0.2, initialEnd! + deltaSeconds),
+              end: Math.max(prev.start + MIN_ELEMENT_DURATION, initialEnd! + deltaSeconds),
             };
+          }
           return prev;
         });
       });

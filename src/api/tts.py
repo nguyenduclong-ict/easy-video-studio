@@ -7,13 +7,17 @@ from moviepy import AudioFileClip
 
 from src.core.env import TEMP_DIR
 
-async def _generate_speech_async(text: str, voice: str, speed: str, pitch: float, output_path: str):
+
+async def _generate_speech_async(
+    text: str, voice: str, speed: str, pitch: float, output_path: str
+):
     rate_delta = round((float(speed) - 1.0) * 100)
     rate = f"{rate_delta:+d}%"
     pitch_hz = int(pitch * 5)
     pitch_value = f"{pitch_hz:+d}Hz"
     communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch_value)
     await communicate.save(output_path)
+
 
 def generate_speech(
     text: str,
@@ -28,7 +32,7 @@ def generate_speech(
         target_dir = output_dir or TEMP_DIR
         os.makedirs(target_dir, exist_ok=True)
         output_path = os.path.join(target_dir, output_filename)
-        
+
         # Run async block in synchronous context
         asyncio.run(_generate_speech_async(text, voice, speed, pitch, output_path))
         duration = 0.0
@@ -38,12 +42,12 @@ def generate_speech(
             clip.close()
         except Exception:
             duration = 0.0
-        
+
         return {
-            "success": True, 
+            "success": True,
             "path": output_path,
             "filename": output_filename,
-            "duration": round(duration, 3)
+            "duration": round(duration, 3),
         }
     except Exception as e:
         return {"success": False, "error": str(e)}

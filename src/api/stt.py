@@ -105,7 +105,10 @@ def extract_audio_from_video(input_path: str) -> str:
 
 
 def transcribe_audio(
-    audio_path: str, language: str, model_name: str = "small"
+    audio_path: str,
+    language: str,
+    model_name: str = "small",
+    include_segments: bool = True,
 ) -> dict[str, Any]:
     _ensure_ffmpeg()
 
@@ -128,34 +131,46 @@ def transcribe_audio(
     except Exception as exc:
         return {"success": False, "error": str(exc)}
 
-    segments = [
-        {
-            "start": round(float(segment.get("start", 0)), 3),
-            "end": round(float(segment.get("end", 0)), 3),
-            "text": str(segment.get("text", "")).strip(),
-        }
-        for segment in result.get("segments", [])
-        if str(segment.get("text", "")).strip()
-    ]
+    segments: list[dict[str, Any]] = []
+    if include_segments:
+        segments = [
+            {
+                "start": round(float(segment.get("start", 0)), 3),
+                "end": round(float(segment.get("end", 0)), 3),
+                "text": str(segment.get("text", "")).strip(),
+            }
+            for segment in result.get("segments", [])
+            if str(segment.get("text", "")).strip()
+        ]
     raw_text = str(result.get("text", "")).strip()
     formatted_text = _format_transcript_text(raw_text, segments)
-    return {
+    response: dict[str, Any] = {
         "success": True,
         "text": formatted_text,
-        "segments": segments,
         "detectedLanguage": result.get("language"),
         "device": device,
     }
+    if include_segments:
+        response["segments"] = segments
+    return response
 
 
 def transcribe_video(
-    video_path: str, language: str, model_name: str = "base"
+    video_path: str,
+    language: str,
+    model_name: str = "base",
+    include_segments: bool = True,
 ) -> dict[str, Any]:
     try:
         extracted_audio = extract_audio_from_video(video_path)
     except Exception as exc:
         return {"success": False, "error": str(exc)}
 
-    result = transcribe_audio(extracted_audio, language, model_name)
+    result = transcribe_audio(
+        extracted_audio,
+        language,
+        model_name,
+        include_segments=include_segments,
+    )
     result["audioPath"] = extracted_audio
     return result

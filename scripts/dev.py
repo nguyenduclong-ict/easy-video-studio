@@ -35,7 +35,9 @@ def main() -> int:
         shell=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+        if sys.platform == "win32"
+        else 0,
     )
 
     print("[DEV] Waiting for Vite to be ready...")
@@ -78,6 +80,7 @@ def main() -> int:
     is_windows = sys.platform == "win32"
     try:
         from src.main import main as run_app
+
         run_app()
     except KeyboardInterrupt:
         print("\n[DEV] Shutting down via Ctrl+C...")

@@ -7,6 +7,7 @@ Builds the Vite frontend and packages the desktop app with PyInstaller.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -33,7 +34,9 @@ def run_command(cmd: list[str], cwd: Path | None = None, description: str = "") 
         return False
 
     if result.returncode != 0:
-        print(f"[ERROR] {description or 'Command'} failed with code {result.returncode}")
+        print(
+            f"[ERROR] {description or 'Command'} failed with code {result.returncode}"
+        )
         return False
 
     return True
@@ -85,12 +88,8 @@ def build_web() -> bool:
 
 
 def find_pyinstaller_command() -> list[str] | None:
-    try:
-        import PyInstaller  # noqa: F401
-
+    if importlib.util.find_spec("PyInstaller") is not None:
         return [sys.executable, "-m", "PyInstaller"]
-    except ImportError:
-        pass
 
     pyinstaller_bin = shutil.which("pyinstaller")
     if pyinstaller_bin:
@@ -158,7 +157,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Build desktop executable only and reuse existing ui/dist",
     )
-    parser.add_argument("--all", action="store_true", help="Build frontend and executable")
+    parser.add_argument(
+        "--all", action="store_true", help="Build frontend and executable"
+    )
     return parser.parse_args()
 
 

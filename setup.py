@@ -37,9 +37,7 @@ def install_poetry():
     print("  ! Poetry chưa được cài. Đang tải...")
     if sys.platform == "win32":
         # Dùng PowerShell installer chính thức của Poetry
-        powershell_cmd = (
-            "(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -"
-        )
+        powershell_cmd = "(Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -"
         run(["powershell", "-Command", powershell_cmd])
     else:
         run(["curl", "-sSL", "https://install.python-poetry.org", "|", "python3", "-"])

@@ -18,7 +18,10 @@ class GoogleAIProvider(BaseLLMProvider):
     ) -> Any:
         api_key = self.pick_api_key(provider_config.get("apiKeys", ""))
         model = provider_config["model"]
-        base_endpoint = provider_config.get("endpoint") or "https://generativelanguage.googleapis.com/v1beta/models"
+        base_endpoint = (
+            provider_config.get("endpoint")
+            or "https://generativelanguage.googleapis.com/v1beta/models"
+        )
         endpoint = f"{base_endpoint}/{parse.quote(model)}:generateContent?key={parse.quote(api_key)}"
         payload = {
             "system_instruction": {
@@ -46,10 +49,14 @@ class GoogleAIProvider(BaseLLMProvider):
                 data = json.loads(resp.read().decode("utf-8"))
         except error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")
-            raise RuntimeError(f"Google AI request failed: {exc.code} {detail}") from exc
+            raise RuntimeError(
+                f"Google AI request failed: {exc.code} {detail}"
+            ) from exc
 
         try:
             content = data["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise RuntimeError("Google AI response did not include text content") from exc
+            raise RuntimeError(
+                "Google AI response did not include text content"
+            ) from exc
         return self.parse_json_payload(content)

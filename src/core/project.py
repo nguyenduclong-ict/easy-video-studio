@@ -154,13 +154,19 @@ def create_project(name: str, base_path: str, aspect_ratio: str = "9:16"):
             return save_result
 
         recent_result = register_recent_project(payload, project_file_path)
-        recent_entry = recent_result.get("data") if recent_result.get("success") else _build_recent_entry(payload, project_file_path)
+        recent_entry = (
+            recent_result.get("data")
+            if recent_result.get("success")
+            else _build_recent_entry(payload, project_file_path)
+        )
         return {
             "success": True,
             "data": payload,
             "projectFilePath": project_file_path,
             "recentEntry": recent_entry,
-            "warning": recent_result.get("error") if not recent_result.get("success") else None,
+            "warning": (
+                recent_result.get("error") if not recent_result.get("success") else None
+            ),
         }
     except Exception as exc:
         return {"success": False, "error": str(exc)}
@@ -176,7 +182,9 @@ def load_project_from_path(path: str):
         if not result.get("success"):
             return result
 
-        data = result["data"]
+        data = result.get("data", {})
+        if not isinstance(data, dict):
+            return {"success": False, "error": "Invalid project payload"}
         if not data.get("path"):
             data["path"] = os.path.dirname(target)
         register_recent_project(data, target)

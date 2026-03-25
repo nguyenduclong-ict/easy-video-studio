@@ -38,8 +38,9 @@ class AppSettings(BaseModel):
                 "speed": "1",
                 "pitch": 0,
             },
-            "caption": {"language": "vi-VN"},
-            "whisper": {"model": "base"},
+            "caption": {"language": "vi-VN", "model": "small"},
+            "whisper": {"model": "small"},
+            "imageSearch": {"targetDuration": 30},
         }
     )
 
@@ -49,7 +50,15 @@ class AppSettings(BaseModel):
 def _merge_settings_dict(raw: dict[str, Any]) -> dict[str, Any]:
     merged = AppSettings().model_dump()
     merged["providers"] = raw.get("providers", merged["providers"])
-    merged["defaults"].update(raw.get("defaults", {}))
+    raw_defaults = raw.get("defaults", {})
+    if isinstance(raw_defaults, dict):
+        for key, value in raw_defaults.items():
+            if isinstance(value, dict) and isinstance(
+                merged["defaults"].get(key), dict
+            ):
+                merged["defaults"][key] = {**merged["defaults"][key], **value}
+            else:
+                merged["defaults"][key] = value
     merged_feature_config = merged["featureConfig"]
     for key, value in raw.get("featureConfig", {}).items():
         if isinstance(value, dict):

@@ -5,7 +5,8 @@ from pathlib import Path
 import webview
 
 from src.api.bridge import Api
-from src.core.env import ensure_directories
+from src.core.env import APP_DATA_DIR, ensure_directories
+from src.core.media_server import MediaServer
 
 
 def resolve_app_url() -> str:
@@ -27,11 +28,16 @@ def resolve_app_url() -> str:
 def main():
     ensure_directories()
 
-    api = Api()
     dev_server_url = os.environ.get("DEV_SERVER_URL")
     url = resolve_app_url()
+    cache_dir = Path(APP_DATA_DIR) / "webview-cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    media_server = MediaServer(initial_allowed_roots=[APP_DATA_DIR])
+    media_server.start()
 
-    webview.create_window(
+    api = Api(media_server=media_server)
+
+    window = webview.create_window(
         title="Easy Video Studio",
         url=url,
         js_api=api,
@@ -41,12 +47,24 @@ def main():
         resizable=True,
         frameless=True,
         easy_drag=False,
+        hidden=True,
     )
 
     # check --debug flags in start command
     debug = "--debug" in sys.argv
 
-    webview.start(debug=bool(dev_server_url and debug))
+    def show_window() -> None:
+        if window is not None:
+            window.show()
+
+    try:
+        webview.start(
+            func=show_window,
+            debug=bool(dev_server_url and debug),
+            storage_path=str(cache_dir),
+        )
+    finally:
+        media_server.stop()
 
 
 if __name__ == "__main__":
