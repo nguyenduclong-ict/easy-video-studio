@@ -18,7 +18,11 @@ export function debugLog(scope: string, message: string, data?: unknown): void {
   console.log(`[UI:${scope}] ${message}`, data);
 }
 
-export function debugWarn(scope: string, message: string, data?: unknown): void {
+export function debugWarn(
+  scope: string,
+  message: string,
+  data?: unknown,
+): void {
   if (!isDebugEnabled()) {
     return;
   }

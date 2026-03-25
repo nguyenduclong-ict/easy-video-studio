@@ -23,6 +23,7 @@ poetry run poe dev
 ```
 
 Script này sẽ:
+
 - bật Vite dev server,
 - truyền `DEV_SERVER_URL`,
 - và mở desktop window bằng `pywebview`.
@@ -30,6 +31,7 @@ Script này sẽ:
 ## Tài liệu tổng thể
 
 Xem README ở root repository để biết:
+
 - kiến trúc fullstack,
 - trạng thái tính năng đã làm/chưa làm,
 - hướng dẫn chạy/build toàn bộ ứng dụng.

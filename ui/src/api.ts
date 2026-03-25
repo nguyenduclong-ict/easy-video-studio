@@ -1,6 +1,7 @@
 import type {
   AISuggestion,
   FeatureConfig,
+  LibraryAsset,
   Project,
   ProjectElement,
   ProviderConfig,
@@ -135,9 +136,11 @@ declare global {
           error?: string;
         }>;
         get_settings(): Promise<SettingsResponse>;
-        save_settings(
-          settings: string,
-        ): Promise<{ success: boolean; data?: SettingsPayload; error?: string }>;
+        save_settings(settings: string): Promise<{
+          success: boolean;
+          data?: SettingsPayload;
+          error?: string;
+        }>;
         minimize_window(): Promise<void>;
         maximize_window(): Promise<void>;
         close_window(): Promise<void>;
@@ -145,6 +148,11 @@ declare global {
           path: string,
         ): Promise<{ success: boolean; error?: string }>;
         get_media_server_info(): Promise<MediaServerInfoResponse>;
+        get_media_duration(path: string): Promise<{
+          success: boolean;
+          duration?: number;
+          error?: string;
+        }>;
         delete_project_assets(
           paths: string,
           projectPath: string,
@@ -152,6 +160,50 @@ declare global {
           success: boolean;
           deleted?: number;
           failed?: string[];
+          error?: string;
+        }>;
+        get_library_assets(): Promise<{
+          success: boolean;
+          data?: LibraryAsset[];
+          error?: string;
+        }>;
+        pick_library_files(kind: string): Promise<{
+          success: boolean;
+          paths?: string[];
+          error?: string;
+        }>;
+        add_library_assets(
+          kind: string,
+          paths: string,
+        ): Promise<{
+          success: boolean;
+          data?: LibraryAsset[];
+          error?: string;
+        }>;
+        add_library_uploads(
+          kind: string,
+          uploads: string,
+        ): Promise<{
+          success: boolean;
+          data?: LibraryAsset[];
+          error?: string;
+        }>;
+        remove_library_asset(assetId: string): Promise<{
+          success: boolean;
+          deletedFile?: boolean;
+          error?: string;
+        }>;
+        import_library_asset_to_project(
+          assetId: string,
+          project: string,
+        ): Promise<{
+          success: boolean;
+          data?: Partial<ProjectElement> & { duration?: number };
+          error?: string;
+        }>;
+        import_srt(): Promise<{
+          success: boolean;
+          segments?: Array<{ start: number; end: number; text: string }>;
           error?: string;
         }>;
       };
@@ -195,11 +247,44 @@ export const pyApi = {
       error: "Bridge missing get_media_server_info/getMediaServerInfo",
     } satisfies MediaServerInfoResponse;
   },
+  async getMediaDuration(path: string) {
+    return await getBridgeApi().get_media_duration(path);
+  },
   async deleteProjectAssets(paths: string[], projectPath: string) {
     return await getBridgeApi().delete_project_assets(
       JSON.stringify(paths),
       projectPath,
     );
+  },
+  async getLibraryAssets() {
+    return await getBridgeApi().get_library_assets();
+  },
+  async pickLibraryFiles(kind: string) {
+    return await getBridgeApi().pick_library_files(kind);
+  },
+  async addLibraryAssets(kind: string, paths: string[]) {
+    return await getBridgeApi().add_library_assets(kind, JSON.stringify(paths));
+  },
+  async addLibraryUploads(
+    kind: string,
+    uploads: Array<{ name: string; contentBase64: string }>,
+  ) {
+    return await getBridgeApi().add_library_uploads(
+      kind,
+      JSON.stringify(uploads),
+    );
+  },
+  async removeLibraryAsset(assetId: string) {
+    return await getBridgeApi().remove_library_asset(assetId);
+  },
+  async importLibraryAssetToProject(assetId: string, project: Project) {
+    return await getBridgeApi().import_library_asset_to_project(
+      assetId,
+      JSON.stringify(project),
+    );
+  },
+  async importSrt() {
+    return await getBridgeApi().import_srt();
   },
   async selectSourceVideo() {
     return await getBridgeApi().select_source_video();
@@ -242,13 +327,7 @@ export const pyApi = {
     pitch: number,
     outputDir?: string,
   ) {
-    return await getBridgeApi().run_tts(
-      text,
-      voice,
-      speed,
-      pitch,
-      outputDir,
-    );
+    return await getBridgeApi().run_tts(text, voice, speed, pitch, outputDir);
   },
   async runSTT(
     inputPath: string,
@@ -265,7 +344,10 @@ export const pyApi = {
       modelName,
     );
   },
-  async exportVideo(elements: ProjectElement[], config: Record<string, unknown>) {
+  async exportVideo(
+    elements: ProjectElement[],
+    config: Record<string, unknown>,
+  ) {
     return await getBridgeApi().export_video(
       JSON.stringify(elements),
       JSON.stringify(config),

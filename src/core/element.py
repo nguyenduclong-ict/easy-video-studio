@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from typing import Any, Optional, List, Dict, Union, Literal
 
 
@@ -24,13 +24,15 @@ class StyleConfig(BaseModel):
 class Element(BaseModel):
     id: str
     type: Literal["audio", "image", "video", "caption", "effect"]
-    subType: Optional[Literal["voice", "bgm", "overlay"]] = None
+    subType: Optional[Literal["voice", "bgm", "overlay", "transition"]] = None
     name: Optional[str] = None
 
     start: float
     end: float
-    sourceStart: Optional[float] = None
-    sourceEnd: Optional[float] = None
+    trackId: Optional[str] = None
+    trimStart: Optional[float] = None
+    trimEnd: Optional[float] = None
+    originalDuration: Optional[float] = None
     url: Optional[str] = None
     text: Optional[str] = None
 
@@ -44,5 +46,17 @@ class Element(BaseModel):
     volume: Optional[float] = None
     audioConfig: Optional[AudioConfig] = None
     config: Optional[Dict[str, Any]] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_source_window(cls, data: Any):
+        if isinstance(data, dict):
+            if "trimStart" not in data and "sourceStart" in data:
+                data["trimStart"] = data.get("sourceStart")
+            if "trimEnd" not in data and "sourceEnd" in data:
+                data["trimEnd"] = data.get("sourceEnd")
+            if "originalDuration" not in data and "duration" in data:
+                data["originalDuration"] = data.get("duration")
+        return data
 
     model_config = ConfigDict(extra="ignore")

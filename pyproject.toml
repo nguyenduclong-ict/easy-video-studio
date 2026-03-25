@@ -37,6 +37,5 @@ lint = "ruff check . --fix"
 typecheck = "pyrefly check ."
 format = "ruff format ."
 
-
 [tool.pyrefly]
 search-path = ["./"]

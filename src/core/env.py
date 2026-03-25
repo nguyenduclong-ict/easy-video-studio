@@ -29,11 +29,21 @@ OUTPUT_DIR = os.path.join(APP_DATA_DIR, "output")
 PROJECTS_DIR = os.path.join(APP_DATA_DIR, "projects")
 SETTINGS_PATH = os.path.join(APP_DATA_DIR, "settings.json")
 RECENT_PROJECTS_PATH = os.path.join(APP_DATA_DIR, "recent_projects.json")
+LIBRARY_DIR = os.path.join(APP_DATA_DIR, "library")
+LIBRARY_ASSETS_DIR = os.path.join(LIBRARY_DIR, "assets")
+LIBRARY_DB_PATH = os.path.join(LIBRARY_DIR, "library.json")
 
 
 def ensure_directories():
     """Đảm bảo mọi thư mục làm việc đã được khởi tạo"""
-    for d in [APP_DATA_DIR, TEMP_DIR, OUTPUT_DIR, PROJECTS_DIR]:
+    for d in [
+        APP_DATA_DIR,
+        TEMP_DIR,
+        OUTPUT_DIR,
+        PROJECTS_DIR,
+        LIBRARY_DIR,
+        LIBRARY_ASSETS_DIR,
+    ]:
         os.makedirs(d, exist_ok=True)
 
 

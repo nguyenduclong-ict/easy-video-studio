@@ -5,11 +5,13 @@ import os
 import re
 import unicodedata
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Literal
 from uuid import uuid4
 
 from src.core.element import Element
 from src.core.env import PROJECTS_DIR, RECENT_PROJECTS_PATH
+
+TrackKind = Literal["visual", "audio", "caption", "transition", None]
 
 
 def _slugify_name(name: str) -> str:
@@ -26,17 +28,145 @@ def _normalize_path(path: str) -> str:
     return os.path.normpath(os.path.abspath(path))
 
 
-def _ensure_project_payload(data: Dict[str, Any]) -> Dict[str, Any]:
-    elements_data = data.get("elements", [])
-    validated_elements = []
-    for el in elements_data:
-        el_obj = Element(**el)
-        validated_elements.append(el_obj.model_dump(exclude_none=True))
+def _element_track_kind(element: dict[str, Any]) -> TrackKind:
+    el_type = element.get("type")
+    sub_type = element.get("subType")
+    if el_type in {"image", "video"}:
+        return "visual"
+    if el_type == "audio":
+        return "audio"
+    if el_type == "caption":
+        return "caption"
+    if el_type == "effect" and sub_type == "transition":
+        return "transition"
+    if el_type == "effect":
+        return "transition"
+    return None
 
-    payload = {
+
+def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
+    config = data.get("config")
+    if not isinstance(config, dict):
+        config = {}
+
+    raw_tracks = config.get("timelineTracks")
+    tracks: list[dict[str, Any]] = []
+    if isinstance(raw_tracks, list):
+        for index, raw_track in enumerate(raw_tracks):
+            if not isinstance(raw_track, dict):
+                continue
+            track_id = raw_track.get("id")
+            kind = raw_track.get("kind")
+            if not isinstance(track_id, str) or not track_id:
+                track_id = f"track-{index + 1}"
+            if kind not in {"visual", "audio", "caption", "transition", None}:
+                kind = None
+            tracks.append({"id": track_id, "kind": kind})
+
+    elements_data = data.get("elements", [])
+    validated_elements: list[dict[str, Any]] = []
+    kind_to_track_id: dict[str, str] = {}
+
+    for index, el in enumerate(elements_data):
+        el_obj = Element(**el)
+        element = el_obj.model_dump(exclude_none=True)
+        kind = _element_track_kind(element)
+        existing_track_id = element.get("trackId") or element.get("track")
+
+        if kind is not None:
+            if isinstance(existing_track_id, str) and existing_track_id:
+                matching_track = next(
+                    (track for track in tracks if track["id"] == existing_track_id),
+                    None,
+                )
+                if matching_track is None:
+                    tracks.append({"id": existing_track_id, "kind": kind})
+                    matching_track = tracks[-1]
+                elif matching_track.get("kind") in {None, kind}:
+                    matching_track["kind"] = kind
+                else:
+                    existing_track_id = None
+
+            if not isinstance(existing_track_id, str) or not existing_track_id:
+                existing_track_id = kind_to_track_id.get(kind)
+                if not existing_track_id:
+                    matching_track = next(
+                        (track for track in tracks if track.get("kind") == kind),
+                        None,
+                    )
+                    if matching_track is not None:
+                        existing_track_id = matching_track["id"]
+                        kind_to_track_id[kind] = existing_track_id
+                    else:
+                        matching_track = next(
+                            (
+                                track
+                                for track in tracks
+                                if track.get("kind") is None
+                                and track["id"] not in kind_to_track_id.values()
+                            ),
+                            None,
+                        )
+                        if matching_track is None:
+                            existing_track_id = f"track-{len(tracks) + 1}"
+                            tracks.append({"id": existing_track_id, "kind": kind})
+                        else:
+                            matching_track["kind"] = kind
+                            existing_track_id = matching_track["id"]
+                        kind_to_track_id[kind] = existing_track_id
+
+            element["trackId"] = existing_track_id
+        else:
+            element.pop("trackId", None)
+
+        element.pop("track", None)
+        validated_elements.append(element)
+
+    used_track_ids = {
+        el.get("trackId") for el in validated_elements if el.get("trackId")
+    }
+    normalized_tracks: list[dict[str, Any]] = []
+    for track in tracks:
+        track_id = track["id"]
+        kind = next(
+            (
+                _element_track_kind(el)
+                for el in validated_elements
+                if el.get("trackId") == track_id
+            ),
+            None,
+        )
+        normalized_tracks.append({"id": track_id, "kind": kind})
+
+    for track_id in used_track_ids:
+        if not any(track["id"] == track_id for track in normalized_tracks):
+            kind = next(
+                (
+                    _element_track_kind(el)
+                    for el in validated_elements
+                    if el.get("trackId") == track_id
+                ),
+                None,
+            )
+            normalized_tracks.append({"id": str(track_id), "kind": kind})
+
+    if not normalized_tracks:
+        normalized_tracks.append({"id": "track-1", "kind": None})
+    elif normalized_tracks[-1]["kind"] is not None:
+        normalized_tracks.append(
+            {"id": f"track-{len(normalized_tracks) + 1}", "kind": None}
+        )
+
+    next_config = {**config, "timelineTracks": normalized_tracks}
+    return {
         **data,
         "elements": validated_elements,
+        "config": next_config,
     }
+
+
+def _ensure_project_payload(data: Dict[str, Any]) -> Dict[str, Any]:
+    payload = _normalize_timeline_state(data)
     payload.pop("sourceVideo", None)
     payload.pop("sourceVideoPath", None)
     return payload

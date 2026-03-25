@@ -10,7 +10,7 @@ import sys
 import webview
 
 from src.api import ai_search, render, stt, tts
-from src.core import project
+from src.core import library, project, subtitles
 from src.core.media_server import MediaServer
 from src.core.settings import get_settings, save_settings
 
@@ -124,18 +124,20 @@ class Api:
     def get_app_info(self):
         return {"version": "0.1.0", "platform": sys.platform}
 
-    def open_file_dialog(self, file_types=None):
+    def open_file_dialog(self, file_types=None, allow_multiple: bool = False):
         if not webview.windows:
             return None
         try:
             result = webview.windows[0].create_file_dialog(
                 OPEN_DIALOG_KIND,
-                allow_multiple=False,
+                allow_multiple=allow_multiple,
                 file_types=file_types or tuple(),
             )
+            if allow_multiple:
+                return list(result) if result else []
             return result[0] if result else None
         except Exception:
-            return None
+            return [] if allow_multiple else None
 
     def save_file_dialog(self, save_filename="project.json"):
         if not webview.windows:
@@ -268,6 +270,110 @@ class Api:
             "name": os.path.basename(path),
         }
 
+    def get_library_assets(self):
+        try:
+            result = library.get_library_assets()
+            if result.get("success"):
+                for item in result.get("data", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def pick_library_files(self, kind: str):
+        file_types_map = {
+            "image": (
+                "Image files (*.png;*.jpg;*.jpeg;*.webp;*.gif)",
+                "All files (*.*)",
+            ),
+            "video": (
+                "Video files (*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v)",
+                "All files (*.*)",
+            ),
+            "audio": (
+                "Audio files (*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg)",
+                "All files (*.*)",
+            ),
+        }
+        paths = self.open_file_dialog(
+            file_types=file_types_map.get(kind, ("All files (*.*)",)),
+            allow_multiple=True,
+        )
+        if not paths:
+            return {"success": False, "error": "Cancelled"}
+        return {"success": True, "paths": paths}
+
+    def add_library_assets(self, kind: str, paths_json: str):
+        try:
+            paths = json.loads(paths_json)
+            if not isinstance(paths, list):
+                return {"success": False, "error": "Invalid paths payload"}
+            if kind not in {"image", "video", "audio"}:
+                return {"success": False, "error": f"Unsupported library kind: {kind}"}
+            library_kind: library.LibraryKind = kind
+            result = library.add_library_assets(library_kind, paths)
+            if result.get("success"):
+                for item in result.get("data", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def add_library_uploads(self, kind: str, uploads_json: str):
+        try:
+            uploads = json.loads(uploads_json)
+            if not isinstance(uploads, list):
+                return {"success": False, "error": "Invalid uploads payload"}
+            if kind not in {"image", "video", "audio"}:
+                return {"success": False, "error": f"Unsupported library kind: {kind}"}
+            library_kind: library.LibraryKind = kind
+            result = library.add_library_uploads(library_kind, uploads)
+            if result.get("success"):
+                for item in result.get("data", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def import_library_asset_to_project(self, asset_id: str, project_json: str):
+        try:
+            project_data = json.loads(project_json)
+            if not isinstance(project_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+            result = library.import_library_asset_to_project(asset_id, project_data)
+            if result.get("success"):
+                data = result.get("data")
+                if isinstance(data, dict):
+                    asset_path = data.get("url")
+                    if isinstance(asset_path, str):
+                        self._allow_media_path(asset_path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def remove_library_asset(self, asset_id: str):
+        try:
+            return library.remove_library_asset(asset_id)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def import_srt(self):
+        path = self.open_file_dialog(
+            file_types=("SRT files (*.srt)", "All files (*.*)")
+        )
+        if not path:
+            return {"success": False, "error": "Cancelled"}
+        return subtitles.parse_srt_file(path)
+
     def open_folder(self, path: str):
         if not path:
             return {"success": False, "error": "Path is empty"}
@@ -291,6 +397,15 @@ class Api:
                 "serverUrl": self._media_server.base_url,
                 "token": self._media_server.token,
             }
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def get_media_duration(self, path: str):
+        try:
+            result = library.get_media_duration(path)
+            if result.get("success"):
+                self._allow_media_path(path)
+            return result
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 

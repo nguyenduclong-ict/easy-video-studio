@@ -1,12 +1,21 @@
+export type TrackKind = "visual" | "audio" | "caption" | "transition" | null;
+
+export interface TimelineTrack {
+  id: string;
+  kind: TrackKind;
+}
+
 export interface ProjectElement {
   id: string;
   type: "image" | "video" | "audio" | "caption" | "effect";
-  subType?: "voice" | "bgm" | "overlay" | null;
+  subType?: "voice" | "bgm" | "overlay" | "transition" | null;
   name?: string;
   start: number;
   end: number;
-  sourceStart?: number;
-  sourceEnd?: number;
+  trackId?: string;
+  trimStart?: number;
+  trimEnd?: number;
+  originalDuration?: number;
   url?: string;
   text?: string;
   track?: string;
@@ -19,7 +28,9 @@ export interface ProjectElement {
     fadeIn?: number;
     fadeOut?: number;
   };
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown> & {
+    mute?: boolean;
+  };
   [key: string]: unknown;
 }
 
@@ -30,8 +41,19 @@ export interface Project {
   script?: string;
   aspectRatio?: string;
   elements: ProjectElement[];
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown> & {
+    timelineTracks?: TimelineTrack[];
+  };
   [key: string]: unknown;
+}
+
+export interface LibraryAsset {
+  id: string;
+  kind: "image" | "video" | "audio";
+  name: string;
+  path: string;
+  createdAt?: string;
+  duration?: number;
 }
 
 export interface RecentProject {

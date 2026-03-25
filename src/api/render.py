@@ -52,12 +52,12 @@ def render_video(elements_json: str, config_json: str) -> dict:
             start = el.get("start", 0)
             end = el.get("end", 5)
             duration = end - start
-            source_start = float(el.get("sourceStart", 0) or 0)
-            source_end_raw = el.get("sourceEnd", None)
-            source_end = (
-                float(source_end_raw)
-                if isinstance(source_end_raw, (int, float))
-                else source_start + max(duration, 0)
+            trim_start = float(el.get("trimStart", el.get("sourceStart", 0)) or 0)
+            trim_end_raw = el.get("trimEnd", el.get("sourceEnd", None))
+            trim_end = (
+                float(trim_end_raw)
+                if isinstance(trim_end_raw, (int, float))
+                else trim_start + max(duration, 0)
             )
             if end > max_duration:
                 max_duration = end
@@ -85,10 +85,10 @@ def render_video(elements_json: str, config_json: str) -> dict:
                 local_path = download_if_url(path)
                 base_clip = VideoFileClip(local_path)
                 base_duration = float(base_clip.duration or 0.0)
-                clip_start = max(source_start, 0.0)
+                clip_start = max(trim_start, 0.0)
                 clip_end = (
-                    min(source_end, base_duration)
-                    if source_end > clip_start
+                    min(trim_end, base_duration)
+                    if trim_end > clip_start
                     else min(clip_start + duration, base_duration)
                 )
                 if clip_end <= clip_start:
@@ -110,17 +110,19 @@ def render_video(elements_json: str, config_json: str) -> dict:
                 local_path = download_if_url(path)
                 base_clip = AudioFileClip(local_path)
                 base_duration = float(base_clip.duration or 0.0)
-                clip_start = max(source_start, 0.0)
+                clip_start = max(trim_start, 0.0)
                 clip_end = (
-                    min(source_end, base_duration)
-                    if source_end > clip_start
+                    min(trim_end, base_duration)
+                    if trim_end > clip_start
                     else min(clip_start + duration, base_duration)
                 )
                 if clip_end <= clip_start:
                     continue
                 clip = base_clip.subclipped(clip_start, clip_end).with_start(start)
 
-                vol = el.get("volume", 100) / 100.0
+                config = el.get("config", {})
+                is_muted = isinstance(config, dict) and bool(config.get("mute"))
+                vol = 0.0 if is_muted else el.get("volume", 100) / 100.0
                 clip = clip.volumex(vol)
                 audio_clips.append(clip)
 

@@ -1,0 +1,54 @@
+import { Volume2, VolumeX } from "lucide-react";
+import PropertySection from "./PropertySection";
+
+interface VolumeControlProps {
+  value: number;
+  muted: boolean;
+  onToggleMute: () => void;
+  onChange: (value: number) => void;
+}
+
+const VolumeControl: React.FC<VolumeControlProps> = ({
+  value,
+  muted,
+  onToggleMute,
+  onChange,
+}) => (
+  <PropertySection>
+    <div className="flex items-center justify-between text-[8px] font-black uppercase text-slate-400">
+      <span>Âm lượng</span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className={`inline-flex items-center justify-center transition-colors ${
+            muted ? "text-pink-300" : "text-slate-400 hover:text-slate-200"
+          }`}
+          title={muted ? "Bật âm thanh" : "Tắt âm thanh"}
+        >
+          {muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+        </button>
+        <span className="font-mono text-[10px] text-pink-500 min-w-[24px] text-right">
+          {muted ? "0%" : `${value}%`}
+        </span>
+      </div>
+    </div>
+    <div className="w-full">
+      <input
+        type="range"
+        min="0"
+        max="100"
+        value={value}
+        disabled={muted}
+        onChange={(e) => onChange(parseInt(e.target.value, 10))}
+        className={`h-1 w-full appearance-none rounded-lg accent-pink-500 ${
+          muted
+            ? "cursor-not-allowed bg-slate-900 opacity-50"
+            : "cursor-pointer bg-slate-800"
+        }`}
+      />
+    </div>
+  </PropertySection>
+);
+
+export default VolumeControl;
