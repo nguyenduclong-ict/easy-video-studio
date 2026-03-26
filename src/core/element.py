@@ -19,6 +19,16 @@ class StyleConfig(BaseModel):
     color: Optional[str] = None
     fontSize: Optional[int] = None
     fontFamily: Optional[str] = None
+    backgroundEnabled: Optional[bool] = None
+    backgroundColor: Optional[str] = None
+    backgroundWrap: Optional[bool] = None
+    textEffect: Optional[Literal["full", "word-by-word"]] = None
+    textAlign: Optional[Literal["left", "center", "right"]] = None
+
+
+class TransitionConfig(BaseModel):
+    type: str
+    duration: float
 
 
 class Element(BaseModel):
@@ -33,11 +43,14 @@ class Element(BaseModel):
     trimStart: Optional[float] = None
     trimEnd: Optional[float] = None
     originalDuration: Optional[float] = None
+    assetId: Optional[str] = None
     url: Optional[str] = None
     text: Optional[str] = None
 
     transitionType: Optional[str] = None
     transitionDuration: Optional[float] = None
+    transitionStart: Optional[TransitionConfig] = None
+    transitionEnd: Optional[TransitionConfig] = None
 
     fx: Optional[str] = None
 

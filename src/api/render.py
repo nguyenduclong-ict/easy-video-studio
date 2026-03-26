@@ -1,33 +1,295 @@
-import os
 import json
+import os
+import textwrap
 import uuid
 import urllib.request
+
 from moviepy import (
-    VideoFileClip,
-    ImageClip,
     AudioFileClip,
-    TextClip,
-    CompositeVideoClip,
+    ColorClip,
     CompositeAudioClip,
+    CompositeVideoClip,
+    ImageClip,
+    TextClip,
+    VideoFileClip,
+    vfx,
 )
-from src.core.env import TEMP_DIR, OUTPUT_DIR
+
+from src.core.env import OUTPUT_DIR, TEMP_DIR
 
 
 def download_if_url(path_or_url: str) -> str:
     if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
         ext = path_or_url.split("?")[-1].split(".")[-1]
         if len(ext) > 4 or "/" in ext:
-            ext = "jpg"  # default fallback
+            ext = "jpg"
         local_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4().hex[:8]}.{ext}")
         urllib.request.urlretrieve(path_or_url, local_path)
         return local_path
     return path_or_url
 
 
-def render_video(elements_json: str, config_json: str) -> dict:
+def _resolve_element_path(element: dict, asset_map: dict[str, dict]) -> str:
+    asset_id = element.get("assetId")
+    if isinstance(asset_id, str):
+        asset = asset_map.get(asset_id)
+        if isinstance(asset, dict):
+            path = asset.get("path")
+            if isinstance(path, str) and path:
+                return path
+    path = element.get("url")
+    return path if isinstance(path, str) else ""
+
+
+def _apply_effect(clip, effect_name: str | None):
+    if not effect_name or effect_name == "none":
+        return clip
+    if effect_name == "blackwhite":
+        return clip.with_effects([vfx.BlackAndWhite()])
+    if effect_name == "invert":
+        return clip.with_effects([vfx.InvertColors()])
+    if effect_name == "mirror_x":
+        return clip.with_effects([vfx.MirrorX()])
+    if effect_name == "mirror_y":
+        return clip.with_effects([vfx.MirrorY()])
+    if effect_name == "gamma":
+        return clip.with_effects([vfx.GammaCorrection(1.5)])
+    if effect_name == "painting":
+        return clip.with_effects([vfx.Painting()])
+    if effect_name == "noise":
+        return clip.with_effects([vfx.LumContrast(10, 0.1, 127)])
+    return clip
+
+
+def _apply_transition(clip, transition: dict | None, side: str):
+    if not isinstance(transition, dict):
+        return clip
+    transition_type = transition.get("type")
+    duration = transition.get("duration")
+    if (
+        not isinstance(transition_type, str)
+        or not transition_type
+        or not isinstance(duration, (int, float))
+        or float(duration) <= 0
+    ):
+        return clip
+
+    duration = float(duration)
+    if transition_type == "fade":
+        return clip.with_effects(
+            [vfx.FadeIn(duration)] if side == "start" else [vfx.FadeOut(duration)]
+        )
+    if transition_type == "crossfade":
+        return clip.with_effects(
+            [vfx.CrossFadeIn(duration)]
+            if side == "start"
+            else [vfx.CrossFadeOut(duration)]
+        )
+    if transition_type == "flash":
+        return clip.with_effects(
+            [vfx.FadeIn(duration, [255, 255, 255])]
+            if side == "start"
+            else [vfx.FadeOut(duration, [255, 255, 255])]
+        )
+    return clip
+
+
+def _prepare_visual_clip(
+    clip, target_resolution: tuple[int, int], effect_name: str | None
+):
+    clip = clip.resized(height=target_resolution[1])
+    if clip.w < target_resolution[0]:
+        clip = clip.resized(width=target_resolution[0])
+    clip = clip.cropped(
+        x_center=clip.w / 2,
+        y_center=clip.h / 2,
+        width=target_resolution[0],
+        height=target_resolution[1],
+    )
+    return _apply_effect(clip, effect_name)
+
+
+def _hex_to_rgb(color_value: str | None):
+    if not isinstance(color_value, str):
+        return (0, 0, 0)
+    color = color_value.strip().lstrip("#")
+    if len(color) == 3:
+        color = "".join(char * 2 for char in color)
+    if len(color) != 6:
+        return (0, 0, 0)
     try:
-        elements = json.loads(elements_json)
+        return (
+            int(color[0:2], 16),
+            int(color[2:4], 16),
+            int(color[4:6], 16),
+        )
+    except ValueError:
+        return (0, 0, 0)
+
+
+def _caption_position(position_value):
+    if isinstance(position_value, str) and position_value in {
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+    }:
+        if position_value == "top":
+            return ("center", "top")
+        if position_value == "bottom":
+            return ("center", "bottom")
+        if position_value == "left":
+            return ("left", "center")
+        if position_value == "right":
+            return ("right", "center")
+        return ("center", "center")
+    if (
+        isinstance(position_value, list)
+        and len(position_value) == 2
+        and all(isinstance(item, (int, float)) for item in position_value)
+    ):
+        return (float(position_value[0]), float(position_value[1]))
+    return ("center", "bottom")
+
+
+def _caption_segments(text: str, start: float, end: float, effect_name: str | None):
+    if effect_name != "word-by-word":
+        return [(start, end, text)]
+    words = text.split()
+    if len(words) <= 1:
+        return [(start, end, text)]
+    segment_duration = max((end - start) / len(words), 0.05)
+    segments = []
+    for index in range(len(words)):
+        seg_start = start + index * segment_duration
+        seg_end = (
+            end if index == len(words) - 1 else start + (index + 1) * segment_duration
+        )
+        segments.append((seg_start, seg_end, " ".join(words[: index + 1])))
+    return segments
+
+
+def _wrap_caption_text(text: str, font_size: int, max_text_width: int) -> str:
+    stripped = text.strip()
+    if not stripped:
+        return stripped
+    approx_char_width = max(font_size * 0.6, 1)
+    max_chars_per_line = max(int(max_text_width / approx_char_width), 1)
+    wrapped_lines = []
+    for raw_line in stripped.splitlines():
+        line = raw_line.strip()
+        if not line:
+            wrapped_lines.append("")
+            continue
+        wrapped_lines.extend(
+            textwrap.wrap(
+                line,
+                width=max_chars_per_line,
+                break_long_words=True,
+                break_on_hyphens=False,
+            )
+            or [line]
+        )
+    return "\n".join(wrapped_lines)
+
+
+def _wrap_caption_lines(text: str, font_size: int, max_text_width: int) -> list[str]:
+    wrapped_text = _wrap_caption_text(text, font_size, max_text_width)
+    return [line for line in wrapped_text.splitlines() if line.strip()] or [
+        text.strip()
+    ]
+
+
+def _build_caption_clips(element: dict, start: float, end: float, target_resolution):
+    text = element.get("text", "")
+    if not isinstance(text, str) or not text.strip():
+        return []
+
+    style = element.get("style") if isinstance(element.get("style"), dict) else {}
+    font_size = int(style.get("fontSize", 70) or 70)
+    font_family = str(style.get("fontFamily", "Arial"))
+    text_color = str(style.get("color", "#FFFFFF"))
+    text_align = str(style.get("textAlign", "center"))
+    background_enabled = bool(style.get("backgroundEnabled", True))
+    background_color = _hex_to_rgb(style.get("backgroundColor"))
+    background_wrap = bool(style.get("backgroundWrap", True))
+    text_effect = style.get("textEffect")
+    max_text_width = int(target_resolution[0] * 0.82)
+    position = _caption_position(style.get("position"))
+
+    clips = []
+    for seg_start, seg_end, seg_text in _caption_segments(
+        text.strip(), start, end, text_effect if isinstance(text_effect, str) else None
+    ):
+        try:
+            clip_lines = (
+                _wrap_caption_lines(seg_text, font_size, max_text_width)
+                if background_wrap
+                else [seg_text]
+            )
+            line_clips = []
+            max_width = 0
+            total_height = 0
+            line_gap = max(int(font_size * 0.2), 2)
+
+            for line in clip_lines:
+                line_clip = TextClip(
+                    line,
+                    font_size=font_size,
+                    color=text_color,
+                    font=font_family,
+                    stroke_color="black",
+                    stroke_width=2,
+                    method="label",
+                    text_align=text_align,
+                    bg_color=background_color if background_enabled else None,
+                )
+                line_clips.append(line_clip)
+                max_width = max(max_width, line_clip.w)
+                total_height += line_clip.h
+
+            total_height += max(line_gap * (len(line_clips) - 1), 0)
+
+            positioned_lines = []
+            cursor_y = 0
+            for line_clip in line_clips:
+                if text_align == "left":
+                    line_x = 0
+                elif text_align == "right":
+                    line_x = max_width - line_clip.w
+                else:
+                    line_x = (max_width - line_clip.w) / 2
+                positioned_lines.append(line_clip.with_position((line_x, cursor_y)))
+                cursor_y += line_clip.h + line_gap
+
+            clip = CompositeVideoClip(
+                positioned_lines,
+                size=(max_width, total_height),
+                bg_color=None,
+            )
+            clip = (
+                clip.with_position(position)
+                .with_start(seg_start)
+                .with_duration(max(seg_end - seg_start, 0.05))
+            )
+            clips.append(clip)
+        except Exception as exc:
+            print("TextClip generation failed:", str(exc))
+    return clips
+
+
+def render_video(project_json: str, config_json: str) -> dict:
+    try:
+        project = json.loads(project_json)
         config = json.loads(config_json)
+        elements = project.get("elements", []) if isinstance(project, dict) else []
+        assets = project.get("assets", []) if isinstance(project, dict) else []
+        asset_map = {
+            asset["id"]: asset
+            for asset in assets
+            if isinstance(asset, dict) and isinstance(asset.get("id"), str)
+        }
 
         aspect_ratio = str(config.get("aspectRatio", "9:16"))
         aspect_to_resolution = {
@@ -36,49 +298,38 @@ def render_video(elements_json: str, config_json: str) -> dict:
             "1:1": (1080, 1080),
             "4:5": (1080, 1350),
         }
-        target_resolution = aspect_to_resolution.get(
-            aspect_ratio, (1080, 1920)
-        )  # Default 9:16 portrait
+        target_resolution = aspect_to_resolution.get(aspect_ratio, (1080, 1920))
 
         video_clips = []
         audio_clips = []
-
-        # We need a background to establish the exact video layout & duration if no visual elements span the full time.
-        # But for composite, we just drop elements in timeline.
         max_duration = 0
 
         for el in elements:
+            if not isinstance(el, dict):
+                continue
             el_type = el.get("type")
-            start = el.get("start", 0)
-            end = el.get("end", 5)
-            duration = end - start
-            trim_start = float(el.get("trimStart", el.get("sourceStart", 0)) or 0)
-            trim_end_raw = el.get("trimEnd", el.get("sourceEnd", None))
+            start = float(el.get("start", 0) or 0)
+            end = float(el.get("end", 5) or 5)
+            duration = max(end - start, 0)
+            trim_start = float(el.get("trimStart", 0) or 0)
+            trim_end_raw = el.get("trimEnd", None)
             trim_end = (
                 float(trim_end_raw)
                 if isinstance(trim_end_raw, (int, float))
-                else trim_start + max(duration, 0)
+                else trim_start + duration
             )
-            if end > max_duration:
-                max_duration = end
+            max_duration = max(max_duration, end)
 
-            path = el.get("url", "")
+            path = _resolve_element_path(el, asset_map)
             if not path and el_type != "caption":
                 continue
 
             if el_type == "image":
                 local_path = download_if_url(path)
                 clip = ImageClip(local_path).with_start(start).with_duration(duration)
-                # Resize to cover screen
-                clip = clip.resize(height=target_resolution[1])
-                if clip.w < target_resolution[0]:
-                    clip = clip.resize(width=target_resolution[0])
-                clip = clip.crop(
-                    x_center=clip.w / 2,
-                    y_center=clip.h / 2,
-                    width=target_resolution[0],
-                    height=target_resolution[1],
-                )
+                clip = _prepare_visual_clip(clip, target_resolution, el.get("fx"))
+                clip = _apply_transition(clip, el.get("transitionStart"), "start")
+                clip = _apply_transition(clip, el.get("transitionEnd"), "end")
                 video_clips.append(clip)
 
             elif el_type == "video":
@@ -94,14 +345,9 @@ def render_video(elements_json: str, config_json: str) -> dict:
                 if clip_end <= clip_start:
                     continue
                 clip = base_clip.subclipped(clip_start, clip_end).with_start(start)
-                # Resize similar to image
-                clip = clip.resize(height=target_resolution[1])
-                clip = clip.crop(
-                    x_center=clip.w / 2,
-                    y_center=clip.h / 2,
-                    width=target_resolution[0],
-                    height=target_resolution[1],
-                )
+                clip = _prepare_visual_clip(clip, target_resolution, el.get("fx"))
+                clip = _apply_transition(clip, el.get("transitionStart"), "start")
+                clip = _apply_transition(clip, el.get("transitionEnd"), "end")
                 video_clips.append(clip)
                 if clip.audio:
                     audio_clips.append(clip.audio.with_start(start))
@@ -119,46 +365,20 @@ def render_video(elements_json: str, config_json: str) -> dict:
                 if clip_end <= clip_start:
                     continue
                 clip = base_clip.subclipped(clip_start, clip_end).with_start(start)
-
-                config = el.get("config", {})
-                is_muted = isinstance(config, dict) and bool(config.get("mute"))
-                vol = 0.0 if is_muted else el.get("volume", 100) / 100.0
+                config_data = el.get("config", {})
+                is_muted = isinstance(config_data, dict) and bool(
+                    config_data.get("mute")
+                )
+                vol = 0.0 if is_muted else float(el.get("volume", 100) or 100) / 100.0
                 clip = clip.volumex(vol)
                 audio_clips.append(clip)
 
             elif el_type == "caption":
-                txt = el.get("text", "")
-                if txt:
-                    # Using default ImageMagick fonts or system fonts.
-                    # TextClip might fail if ImageMagick not installed on standard OS
-                    try:
-                        clip = TextClip(
-                            txt,
-                            fontsize=70,
-                            color="white",
-                            font="Arial-Bold",
-                            stroke_color="black",
-                            stroke_width=2,
-                            method="caption",
-                            align="center",
-                            size=(900, None),
-                        )
-                        clip = (
-                            clip.with_position(("center", "center"))
-                            .with_start(start)
-                            .with_duration(duration)
-                        )
-                        video_clips.append(clip)
-                    except Exception as e:
-                        print(
-                            "TextClip generation failed (Check ImageMagick):",
-                            getattr(e, "message", str(e)),
-                        )
+                video_clips.extend(
+                    _build_caption_clips(el, start, end, target_resolution)
+                )
 
         if not video_clips:
-            # Create a blank black screen if no visual
-            from moviepy import ColorClip
-
             blank = ColorClip(size=target_resolution, color=(0, 0, 0)).with_duration(
                 max_duration or 5
             )
@@ -185,9 +405,8 @@ def render_video(elements_json: str, config_json: str) -> dict:
         )
 
         return {"success": True, "path": out_path}
-
-    except Exception as e:
+    except Exception as exc:
         import traceback
 
         traceback.print_exc()
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(exc)}

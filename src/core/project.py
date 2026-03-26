@@ -11,7 +11,9 @@ from uuid import uuid4
 from src.core.element import Element
 from src.core.env import PROJECTS_DIR, RECENT_PROJECTS_PATH
 
-TrackKind = Literal["visual", "audio", "caption", "transition", None]
+TrackKind = Literal["visual", "audio", "caption", None]
+LEGACY_TRANSITION_MATCH_WINDOW = 0.1
+DEFAULT_TRANSITION_DURATION = 1.0
 
 
 def _slugify_name(name: str) -> str:
@@ -28,20 +30,152 @@ def _normalize_path(path: str) -> str:
     return os.path.normpath(os.path.abspath(path))
 
 
+def _normalize_asset_key(path: str) -> str:
+    return _normalize_path(path).replace("\\", "/").lower()
+
+
 def _element_track_kind(element: dict[str, Any]) -> TrackKind:
     el_type = element.get("type")
-    sub_type = element.get("subType")
     if el_type in {"image", "video"}:
         return "visual"
     if el_type == "audio":
         return "audio"
     if el_type == "caption":
         return "caption"
-    if el_type == "effect" and sub_type == "transition":
-        return "transition"
-    if el_type == "effect":
-        return "transition"
     return None
+
+
+def _normalize_transition_config(
+    value: Any,
+) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        return None
+    transition_type = value.get("type")
+    if (
+        not isinstance(transition_type, str)
+        or not transition_type
+        or transition_type == "none"
+    ):
+        return None
+    raw_duration = value.get("duration")
+    duration = (
+        float(raw_duration)
+        if isinstance(raw_duration, (int, float)) and float(raw_duration) > 0
+        else DEFAULT_TRANSITION_DURATION
+    )
+    return {"type": transition_type, "duration": duration}
+
+
+def _normalize_element_payload(element: dict[str, Any]) -> dict[str, Any]:
+    next_element = {**element}
+    if "trimStart" not in next_element and "sourceStart" in next_element:
+        next_element["trimStart"] = next_element.get("sourceStart")
+    if "trimEnd" not in next_element and "sourceEnd" in next_element:
+        next_element["trimEnd"] = next_element.get("sourceEnd")
+    if "originalDuration" not in next_element and "duration" in next_element:
+        next_element["originalDuration"] = next_element.get("duration")
+
+    transition_start = _normalize_transition_config(next_element.get("transitionStart"))
+    transition_end = _normalize_transition_config(next_element.get("transitionEnd"))
+    legacy_transition_type = next_element.get("transitionType")
+    if transition_start is None and isinstance(legacy_transition_type, str):
+        if legacy_transition_type and legacy_transition_type != "none":
+            raw_duration = next_element.get("transitionDuration")
+            transition_start = {
+                "type": legacy_transition_type,
+                "duration": (
+                    float(raw_duration)
+                    if isinstance(raw_duration, (int, float))
+                    and float(raw_duration) > 0
+                    else DEFAULT_TRANSITION_DURATION
+                ),
+            }
+
+    next_element["transitionStart"] = transition_start
+    next_element["transitionEnd"] = transition_end
+    next_element.pop("sourceStart", None)
+    next_element.pop("sourceEnd", None)
+    next_element.pop("transitionType", None)
+    next_element.pop("transitionDuration", None)
+    next_element.pop("track", None)
+    return next_element
+
+
+def _ensure_project_asset(
+    assets: list[dict[str, Any]],
+    assets_by_key: dict[str, dict[str, Any]],
+    element: dict[str, Any],
+) -> dict[str, Any]:
+    path = element.get("url")
+    if not isinstance(path, str) or not path.strip():
+        return element
+    asset_key = _normalize_asset_key(path)
+    asset = assets_by_key.get(asset_key)
+    if asset is None:
+        duration = None
+        if element.get("type") in {"audio", "video"}:
+            raw_duration = element.get("originalDuration")
+            if isinstance(raw_duration, (int, float)) and float(raw_duration) > 0:
+                duration = float(raw_duration)
+            else:
+                duration = max(
+                    float(element.get("end", 0)) - float(element.get("start", 0)), 0
+                )
+        asset = {
+            "id": f"asset-{element.get('id')}",
+            "kind": element.get("type"),
+            "name": element.get("name") or os.path.basename(path),
+            "path": path,
+            "sourceKey": f"legacy:{asset_key}",
+        }
+        if duration and duration > 0:
+            asset["duration"] = duration
+        assets.append(asset)
+        assets_by_key[asset_key] = asset
+    element["assetId"] = asset["id"]
+    element["url"] = asset["path"]
+    return element
+
+
+def _assign_legacy_transition(
+    visuals: list[dict[str, Any]],
+    transition_element: dict[str, Any],
+) -> None:
+    transition_start = transition_element.get("transitionStart")
+    if not isinstance(transition_start, dict):
+        return
+
+    target = next(
+        (
+            element
+            for element in visuals
+            if abs(
+                float(element.get("start", 0))
+                - float(transition_element.get("start", 0))
+            )
+            <= LEGACY_TRANSITION_MATCH_WINDOW
+        ),
+        None,
+    )
+    if target is not None:
+        target["transitionStart"] = transition_start
+        return
+
+    target = next(
+        (
+            element
+            for element in visuals
+            if abs(
+                float(element.get("end", 0)) - float(transition_element.get("end", 0))
+            )
+            <= LEGACY_TRANSITION_MATCH_WINDOW
+        ),
+        None,
+    )
+    if target is not None:
+        target["transitionEnd"] = transition_start
 
 
 def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -59,19 +193,59 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
             kind = raw_track.get("kind")
             if not isinstance(track_id, str) or not track_id:
                 track_id = f"track-{index + 1}"
-            if kind not in {"visual", "audio", "caption", "transition", None}:
+            if kind not in {"visual", "audio", "caption", None}:
                 kind = None
             tracks.append({"id": track_id, "kind": kind})
 
+    raw_assets = data.get("assets")
+    assets: list[dict[str, Any]] = []
+    assets_by_key: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_assets, list):
+        for raw_asset in raw_assets:
+            if not isinstance(raw_asset, dict):
+                continue
+            asset_id = raw_asset.get("id")
+            kind = raw_asset.get("kind")
+            path = raw_asset.get("path")
+            if (
+                not isinstance(asset_id, str)
+                or not asset_id
+                or kind not in {"image", "video", "audio"}
+                or not isinstance(path, str)
+                or not path.strip()
+            ):
+                continue
+            asset = {**raw_asset, "path": path.strip()}
+            assets.append(asset)
+            assets_by_key[_normalize_asset_key(asset["path"])] = asset
+
     elements_data = data.get("elements", [])
     validated_elements: list[dict[str, Any]] = []
+    visuals: list[dict[str, Any]] = []
+    legacy_transition_elements: list[dict[str, Any]] = []
     kind_to_track_id: dict[str, str] = {}
 
-    for index, el in enumerate(elements_data):
-        el_obj = Element(**el)
+    for el in elements_data:
+        normalized_candidate = _normalize_element_payload(el)
+        el_obj = Element(**normalized_candidate)
         element = el_obj.model_dump(exclude_none=True)
+        if element.get("type") == "effect" and element.get("subType") == "transition":
+            legacy_transition_elements.append(element)
+            continue
+        if element.get("type") == "effect":
+            continue
+        if element.get("type") in {"image", "video", "audio"}:
+            element = _ensure_project_asset(assets, assets_by_key, element)
+        if element.get("type") in {"image", "video"}:
+            visuals.append(element)
+        validated_elements.append(element)
+
+    for legacy_transition in legacy_transition_elements:
+        _assign_legacy_transition(visuals, legacy_transition)
+
+    for element in validated_elements:
         kind = _element_track_kind(element)
-        existing_track_id = element.get("trackId") or element.get("track")
+        existing_track_id = element.get("trackId")
 
         if kind is not None:
             if isinstance(existing_track_id, str) and existing_track_id:
@@ -119,9 +293,6 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
         else:
             element.pop("trackId", None)
 
-        element.pop("track", None)
-        validated_elements.append(element)
-
     used_track_ids = {
         el.get("trackId") for el in validated_elements if el.get("trackId")
     }
@@ -160,6 +331,7 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
     next_config = {**config, "timelineTracks": normalized_tracks}
     return {
         **data,
+        "assets": assets,
         "elements": validated_elements,
         "config": next_config,
     }
@@ -275,6 +447,7 @@ def create_project(name: str, base_path: str, aspect_ratio: str = "9:16"):
             "path": project_dir,
             "script": "",
             "aspectRatio": aspect_ratio or "9:16",
+            "assets": [],
             "elements": [],
         }
 

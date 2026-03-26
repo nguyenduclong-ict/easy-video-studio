@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Project, ProjectElement, TimelineTrack } from "../types/index";
 import { PIXELS_PER_SECOND, TRACK_HEADER_WIDTH } from "../constants";
+import type { SnapGuideState } from "./appShared";
 import {
   getElementTrackKind,
   normalizeProjectTimeline,
 } from "../utils/timeline";
+import { computeTimelineSnap } from "../utils/timelineSnap";
 
 interface InteractionState {
   id?: string;
@@ -80,6 +82,7 @@ export function useTimeline({
   const isDraggingPlayhead = useRef(false);
   const isBoxSelecting = useRef(false);
   const selectionBoxRef = useRef<SelectionBox | null>(selectionBox);
+  const [snapGuide, setSnapGuide] = useState<SnapGuideState | null>(null);
 
   useEffect(() => {
     selectionBoxRef.current = selectionBox;
@@ -126,6 +129,25 @@ export function useTimeline({
     },
     [tracksContainerRef],
   );
+
+  const getTrackRowMetrics = useCallback(() => {
+    const container = tracksContainerRef.current;
+    if (!container) {
+      return new Map<string, { top: number; bottom: number }>();
+    }
+    const containerRect = container.getBoundingClientRect();
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-track-row='true']"),
+    );
+    return new Map(
+      rows.map((row) => {
+        const rect = row.getBoundingClientRect();
+        const top = rect.top - containerRect.top + container.scrollTop;
+        const bottom = rect.bottom - containerRect.top + container.scrollTop;
+        return [row.dataset.trackId ?? "", { top, bottom }] as const;
+      }),
+    );
+  }, [tracksContainerRef]);
 
   const updateTimeFromMouse = useCallback(
     (e: MouseEvent | React.MouseEvent) => {
@@ -244,6 +266,7 @@ export function useTimeline({
         return;
       }
       if (isDraggingPlayhead.current) {
+        setSnapGuide(null);
         updateTimeFromMouse(e);
         return;
       }
@@ -299,7 +322,26 @@ export function useTimeline({
               Boolean(targetTrack) &&
               (targetTrack?.kind === null || targetTrack?.kind === elementKind);
             const clipDuration = initialEnd! - initialStart!;
-            const nextStart = Math.max(0, initialStart! + deltaSeconds);
+            const proposedStart = Math.max(0, initialStart! + deltaSeconds);
+            const snapResult = computeTimelineSnap({
+              operation: "move",
+              proposedStart,
+              proposedEnd: proposedStart + clipDuration,
+              elements: project?.elements ?? [],
+              activeElementId: prev.id,
+              currentTrackId:
+                isValidTrack && trackId ? trackId : (prev.trackId ?? trackId),
+              pixelsPerSecond: PIXELS_PER_SECOND,
+              minTime: 0,
+            });
+            const nextStart = snapResult.snapped
+              ? snapResult.snappedTime
+              : proposedStart;
+            setSnapGuide(
+              snapResult.snapped && snapResult.guideTime != null
+                ? { time: snapResult.guideTime, active: true }
+                : null,
+            );
             const nextDraft = {
               ...prev,
               start: nextStart,
@@ -322,72 +364,98 @@ export function useTimeline({
           if (type === "resize-start") {
             setDragPreview(null);
             setDragAvatar(null);
+            const maxStart = prev.end - MIN_ELEMENT_DURATION;
+            const requestedStart = Math.max(
+              0,
+              Math.min(maxStart, initialStart! + deltaSeconds),
+            );
+            const snapResult = computeTimelineSnap({
+              operation: "resize-start",
+              proposedStart: requestedStart,
+              proposedEnd: prev.end,
+              elements: project?.elements ?? [],
+              activeElementId: prev.id,
+              currentTrackId: prev.trackId,
+              pixelsPerSecond: PIXELS_PER_SECOND,
+              minTime: 0,
+              maxTime: maxStart,
+            });
+            const nextStart = snapResult.snapped
+              ? snapResult.snappedTime
+              : requestedStart;
+            setSnapGuide(
+              snapResult.snapped && snapResult.guideTime != null
+                ? { time: snapResult.guideTime, active: true }
+                : null,
+            );
             if (mediaTrimEnabled) {
-              const requestedStart = Math.max(
-                0,
-                Math.min(
-                  prev.end - MIN_ELEMENT_DURATION,
-                  initialStart! + deltaSeconds,
-                ),
-              );
-              const requestedShift = requestedStart - initialStart!;
+              const snappedShift = nextStart - initialStart!;
               const maxSourceStart = initialWindowEnd - MIN_ELEMENT_DURATION;
               const nextSourceStart = Math.max(
                 0,
-                Math.min(maxSourceStart, initialWindowStart + requestedShift),
+                Math.min(maxSourceStart, initialWindowStart + snappedShift),
               );
               const appliedShift = nextSourceStart - initialWindowStart;
-              const nextStart = Math.max(0, initialStart! + appliedShift);
+              const clampedNextStart = Math.max(
+                0,
+                initialStart! + appliedShift,
+              );
               return {
                 ...prev,
-                start: nextStart,
+                start: clampedNextStart,
                 trimStart: nextSourceStart,
                 trimEnd: initialWindowEnd,
               };
             }
             return {
               ...prev,
-              start: Math.max(
-                0,
-                Math.min(
-                  prev.end - MIN_ELEMENT_DURATION,
-                  initialStart! + deltaSeconds,
-                ),
-              ),
+              start: nextStart,
             };
           }
 
           if (type === "resize-end") {
             setDragPreview(null);
             setDragAvatar(null);
+            const minEnd = prev.start + MIN_ELEMENT_DURATION;
+            const requestedEnd = Math.max(minEnd, initialEnd! + deltaSeconds);
+            const snapResult = computeTimelineSnap({
+              operation: "resize-end",
+              proposedStart: prev.start,
+              proposedEnd: requestedEnd,
+              elements: project?.elements ?? [],
+              activeElementId: prev.id,
+              currentTrackId: prev.trackId,
+              pixelsPerSecond: PIXELS_PER_SECOND,
+              minTime: minEnd,
+            });
+            const nextEnd = snapResult.snapped
+              ? snapResult.snappedTime
+              : requestedEnd;
+            setSnapGuide(
+              snapResult.snapped && snapResult.guideTime != null
+                ? { time: snapResult.guideTime, active: true }
+                : null,
+            );
             if (mediaTrimEnabled) {
-              const requestedEnd = Math.max(
-                prev.start + MIN_ELEMENT_DURATION,
-                initialEnd! + deltaSeconds,
-              );
-              const requestedDelta = requestedEnd - initialEnd!;
               const nextSourceEnd = Math.max(
                 initialWindowStart + MIN_ELEMENT_DURATION,
-                initialWindowEnd + requestedDelta,
+                initialWindowEnd + (nextEnd - initialEnd!),
               );
               const appliedDelta = nextSourceEnd - initialWindowEnd;
-              const nextEnd = Math.max(
-                prev.start + MIN_ELEMENT_DURATION,
+              const clampedNextEnd = Math.max(
+                minEnd,
                 initialEnd! + appliedDelta,
               );
               return {
                 ...prev,
-                end: nextEnd,
+                end: clampedNextEnd,
                 trimStart: initialWindowStart,
                 trimEnd: nextSourceEnd,
               };
             }
             return {
               ...prev,
-              end: Math.max(
-                prev.start + MIN_ELEMENT_DURATION,
-                initialEnd! + deltaSeconds,
-              ),
+              end: nextEnd,
             };
           }
 
@@ -405,11 +473,21 @@ export function useTimeline({
         const xMax =
           Math.max(currentSelectionBox.x1, currentSelectionBox.x2) -
           TRACK_HEADER_WIDTH;
+        const yMin = Math.min(currentSelectionBox.y1, currentSelectionBox.y2);
+        const yMax = Math.max(currentSelectionBox.y1, currentSelectionBox.y2);
+        const trackRowMetrics = getTrackRowMetrics();
         const newlySelected = (project?.elements ?? [])
           .filter((el) => {
             const elXStart = el.start * PIXELS_PER_SECOND;
             const elXEnd = el.end * PIXELS_PER_SECOND;
-            return elXStart < xMax && elXEnd > xMin;
+            const trackMetrics = trackRowMetrics.get(el.trackId ?? "");
+            if (!trackMetrics) {
+              return false;
+            }
+            const overlapsX = elXStart < xMax && elXEnd > xMin;
+            const overlapsY =
+              trackMetrics.top < yMax && trackMetrics.bottom > yMin;
+            return overlapsX && overlapsY;
           })
           .map((el) => el.id);
         setSelectedIds((prev) =>
@@ -440,6 +518,7 @@ export function useTimeline({
       setDraftElement(null);
       setDragPreview(null);
       setDragAvatar(null);
+      setSnapGuide(null);
     };
 
     window.addEventListener("mousemove", handleGlobalMouseMove);
@@ -464,6 +543,7 @@ export function useTimeline({
     updateTimeFromMouse,
     tracksContainerRef,
     resolveTrackAtPointer,
+    getTrackRowMetrics,
     generateTrackId,
   ]);
 
@@ -475,5 +555,6 @@ export function useTimeline({
     handleInteractionStart,
     handleTimelineMouseDown,
     updateTimeFromMouse,
+    snapGuide,
   };
 }

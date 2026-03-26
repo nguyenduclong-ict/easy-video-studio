@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { cn } from "../../utils/cn";
 
 interface TabButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
@@ -7,7 +8,11 @@ interface TabButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
 const TabButton = memo(
   ({ active = false, className = "", children, ...props }: TabButtonProps) => (
     <button
-      className={`text-[8px] font-black uppercase tracking-widest transition-all ${active ? "text-pink-500" : "text-slate-500 hover:text-slate-300"} ${className}`}
+      className={cn(
+        "text-[8px] font-black uppercase tracking-widest transition-all",
+        active ? "text-pink-500" : "text-slate-500 hover:text-slate-300",
+        className,
+      )}
       {...props}
     >
       {children}

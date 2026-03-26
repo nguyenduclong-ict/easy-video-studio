@@ -3,6 +3,7 @@ import type {
   FeatureConfig,
   LibraryAsset,
   Project,
+  ProjectAsset,
   ProjectElement,
   ProviderConfig,
   RecentProject,
@@ -131,6 +132,7 @@ declare global {
           project: string,
         ): Promise<{
           success: boolean;
+          importedAssets?: ProjectAsset[];
           importedElements?: ProjectElement[];
           failedItems?: Array<Record<string, unknown>>;
           error?: string;
@@ -151,15 +153,6 @@ declare global {
         get_media_duration(path: string): Promise<{
           success: boolean;
           duration?: number;
-          error?: string;
-        }>;
-        delete_project_assets(
-          paths: string,
-          projectPath: string,
-        ): Promise<{
-          success: boolean;
-          deleted?: number;
-          failed?: string[];
           error?: string;
         }>;
         get_library_assets(): Promise<{
@@ -198,12 +191,44 @@ declare global {
           project: string,
         ): Promise<{
           success: boolean;
-          data?: Partial<ProjectElement> & { duration?: number };
+          data?: ProjectAsset;
+          reused?: boolean;
+          error?: string;
+        }>;
+        add_project_assets(
+          paths: string,
+          project: string,
+        ): Promise<{
+          success: boolean;
+          data?: ProjectAsset[];
+          error?: string;
+        }>;
+        add_project_uploads(
+          uploads: string,
+          project: string,
+        ): Promise<{
+          success: boolean;
+          data?: ProjectAsset[];
+          error?: string;
+        }>;
+        remove_project_asset(
+          assetId: string,
+          project: string,
+        ): Promise<{
+          success: boolean;
+          deletedFile?: boolean;
+          usageCount?: number;
           error?: string;
         }>;
         import_srt(): Promise<{
           success: boolean;
           segments?: Array<{ start: number; end: number; text: string }>;
+          error?: string;
+        }>;
+        export_srt(captions: string): Promise<{
+          success: boolean;
+          path?: string;
+          count?: number;
           error?: string;
         }>;
       };
@@ -250,12 +275,6 @@ export const pyApi = {
   async getMediaDuration(path: string) {
     return await getBridgeApi().get_media_duration(path);
   },
-  async deleteProjectAssets(paths: string[], projectPath: string) {
-    return await getBridgeApi().delete_project_assets(
-      JSON.stringify(paths),
-      projectPath,
-    );
-  },
   async getLibraryAssets() {
     return await getBridgeApi().get_library_assets();
   },
@@ -283,8 +302,34 @@ export const pyApi = {
       JSON.stringify(project),
     );
   },
+  async addProjectAssets(paths: string[], project: Project) {
+    return await getBridgeApi().add_project_assets(
+      JSON.stringify(paths),
+      JSON.stringify(project),
+    );
+  },
+  async addProjectUploads(
+    uploads: Array<{ name: string; contentBase64: string }>,
+    project: Project,
+  ) {
+    return await getBridgeApi().add_project_uploads(
+      JSON.stringify(uploads),
+      JSON.stringify(project),
+    );
+  },
+  async removeProjectAsset(assetId: string, project: Project) {
+    return await getBridgeApi().remove_project_asset(
+      assetId,
+      JSON.stringify(project),
+    );
+  },
   async importSrt() {
     return await getBridgeApi().import_srt();
+  },
+  async exportSrt(
+    captions: Array<{ start: number; end: number; text: string }>,
+  ) {
+    return await getBridgeApi().export_srt(JSON.stringify(captions));
   },
   async selectSourceVideo() {
     return await getBridgeApi().select_source_video();
@@ -344,12 +389,9 @@ export const pyApi = {
       modelName,
     );
   },
-  async exportVideo(
-    elements: ProjectElement[],
-    config: Record<string, unknown>,
-  ) {
+  async exportVideo(project: Project, config: Record<string, unknown>) {
     return await getBridgeApi().export_video(
-      JSON.stringify(elements),
+      JSON.stringify(project),
       JSON.stringify(config),
     );
   },

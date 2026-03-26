@@ -83,7 +83,7 @@ const TrimControl: React.FC<TrimControlProps> = ({
             className="absolute inset-x-0 top-1/2 z-30 h-1 -translate-y-1/2 appearance-none bg-transparent pointer-events-none accent-transparent [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-runnable-track]:border-none [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-cyan-400 [&::-webkit-slider-thumb]:shadow-[0_0_0_4px_rgba(34,211,238,0.18)] [&::-moz-range-track]:bg-transparent [&::-moz-range-track]:border-none [&::-moz-range-progress]:bg-transparent [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-cyan-400"
           />
         </div>
-        <div className="flex justify-between text-[7px] font-mono text-slate-500 px-1">
+        <div className="flex justify-between text-[7px] font-mono text-slate-500 px-1 pt-1">
           <span>0.0s</span>
           <span>
             {Math.max(sliderMax, trimStart + MIN_TRIM_WINDOW).toFixed(1)}s

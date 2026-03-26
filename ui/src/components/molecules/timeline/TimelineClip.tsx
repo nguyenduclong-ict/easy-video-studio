@@ -11,9 +11,14 @@ interface TimelineClipProps {
   isDraggingGhost: boolean;
   isMuted: boolean;
   activeInteraction: string | null;
+  hasEffect?: boolean;
+  hasTransitionStart?: boolean;
+  hasTransitionEnd?: boolean;
   onMoveStart: (e: React.MouseEvent) => void;
   onResizeStart: (e: React.MouseEvent) => void;
   onResizeEnd: (e: React.MouseEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
 }
 
 const TimelineClip: React.FC<TimelineClipProps> = ({
@@ -26,13 +31,20 @@ const TimelineClip: React.FC<TimelineClipProps> = ({
   isDraggingGhost,
   isMuted,
   activeInteraction,
+  hasEffect,
+  hasTransitionStart,
+  hasTransitionEnd,
   onMoveStart,
   onResizeStart,
   onResizeEnd,
+  onDragOver,
+  onDrop,
 }) => (
   <div
     onMouseDown={onMoveStart}
     onClick={(e) => e.stopPropagation()}
+    onDragOver={onDragOver}
+    onDrop={onDrop}
     className={`absolute h-7 rounded-lg border-2 flex items-center select-none group/item overflow-visible ${
       isSelected && !isDraggingGhost
         ? "border-white z-30 ring-2 ring-white/10 shadow-2xl"
@@ -48,6 +60,12 @@ const TimelineClip: React.FC<TimelineClipProps> = ({
       cursor: activeInteraction === "move" && isSelected ? "grabbing" : "grab",
     }}
   >
+    {hasTransitionStart ? (
+      <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-emerald-300/80" />
+    ) : null}
+    {hasTransitionEnd ? (
+      <div className="absolute right-0 top-0 bottom-0 w-1.5 bg-emerald-300/80" />
+    ) : null}
     {isSelected && !isDraggingGhost ? (
       <>
         <div
@@ -67,6 +85,7 @@ const TimelineClip: React.FC<TimelineClipProps> = ({
     <div className="w-0.5 h-3 bg-white/30 rounded-full mx-2 flex-shrink-0 pointer-events-none" />
     <div className="flex min-w-0 items-center gap-1 pr-3 pointer-events-none">
       {isMuted ? <VolumeX size={10} className="shrink-0 opacity-80" /> : null}
+      {hasEffect ? <span className="text-[7px] opacity-80">FX</span> : null}
       <span className="text-[8px] font-bold truncate">{name || text}</span>
     </div>
   </div>

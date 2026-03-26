@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MousePointer2, Settings, Stars, Trash2, Wind } from "lucide-react";
+import { Download, MousePointer2, Settings, Stars, Wind } from "lucide-react";
 import { Button, Input, SectionHeader, Select } from "../atoms";
 import {
   ElementSummaryCard,
@@ -7,9 +7,52 @@ import {
   TrimControl,
   VolumeControl,
 } from "../molecules";
-import type { ProjectElement } from "../../types";
+import type { ElementStyle, ProjectElement } from "../../types";
 
 const MIN_TRIM_WINDOW = 0.2;
+
+const effectOptions = [
+  { label: "Không hiệu ứng", value: "none" },
+  { label: "Trắng đen", value: "blackwhite" },
+  { label: "Đảo màu", value: "invert" },
+  { label: "Mirror X", value: "mirror_x" },
+  { label: "Mirror Y", value: "mirror_y" },
+  { label: "Gamma", value: "gamma" },
+  { label: "Painting", value: "painting" },
+  { label: "Noise", value: "noise" },
+];
+
+const transitionOptions = [
+  { label: "Không transition", value: "none" },
+  { label: "Fade", value: "fade" },
+  { label: "Cross Fade", value: "crossfade" },
+  { label: "Flash", value: "flash" },
+];
+
+const booleanOptions = [
+  { label: "Bật", value: "true" },
+  { label: "Tắt", value: "false" },
+];
+
+const textEffectOptions = [
+  { label: "Hiện toàn bộ", value: "full" },
+  { label: "Chạy từng chữ", value: "word-by-word" },
+];
+
+const textAlignOptions = [
+  { label: "Trái", value: "left" },
+  { label: "Giữa", value: "center" },
+  { label: "Phải", value: "right" },
+];
+
+const fontFamilyOptions = [
+  { label: "Arial", value: "Arial" },
+  { label: "Verdana", value: "Verdana" },
+  { label: "Tahoma", value: "Tahoma" },
+  { label: "Times New Roman", value: "Times New Roman" },
+  { label: "Georgia", value: "Georgia" },
+  { label: "Courier New", value: "Courier New" },
+];
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -49,7 +92,19 @@ interface PropertyInspectorProps {
   isVisualSelected: boolean;
   onUpdateElement: (id: string, updates: Partial<ProjectElement>) => void;
   onBulkUpdate: (updates: Partial<ProjectElement>) => void;
-  onRemoveSelected: () => void;
+  onExportSelectedCaptions: () => void;
+}
+
+function getSharedValue<T>(
+  items: ProjectElement[],
+  getter: (element: ProjectElement) => T,
+  fallback: T,
+) {
+  if (items.length === 0) {
+    return fallback;
+  }
+  const first = getter(items[0]!);
+  return items.every((item) => getter(item) === first) ? first : fallback;
 }
 
 const PropertyInspector: React.FC<PropertyInspectorProps> = ({
@@ -60,7 +115,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   isVisualSelected,
   onUpdateElement,
   onBulkUpdate,
-  onRemoveSelected,
+  onExportSelectedCaptions,
 }) => {
   const trimWindow = getTrimWindow(selectedElementData);
   const [trimDraft, setTrimDraft] = useState<{
@@ -69,6 +124,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     trimEnd: number;
   } | null>(null);
   const trimCommitTimerRef = useRef<number | null>(null);
+
   const activeTrimWindow =
     trimDraft && trimDraft.elementId === selectedElementData?.id
       ? {
@@ -77,14 +133,72 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
           trimEnd: trimDraft.trimEnd,
         }
       : trimWindow;
+
   const trimStartPercent =
     (activeTrimWindow.trimStart / activeTrimWindow.sliderMax) * 100;
   const trimEndPercent =
     (activeTrimWindow.trimEnd / activeTrimWindow.sliderMax) * 100;
+
   const isMuted =
     selectedElements.length > 0 &&
     selectedElements.every((element) => Boolean(element.config?.mute)) &&
     Boolean(selectedElements[0]?.config?.mute);
+
+  const sharedEffect = getSharedValue(
+    selectedElements,
+    (element) => element.fx ?? "none",
+    "none",
+  );
+  const sharedTransitionStart = getSharedValue(
+    selectedElements,
+    (element) => element.transitionStart?.type ?? "none",
+    "none",
+  );
+  const sharedTransitionEnd = getSharedValue(
+    selectedElements,
+    (element) => element.transitionEnd?.type ?? "none",
+    "none",
+  );
+  const sharedCaptionColor = getSharedValue(
+    selectedElements,
+    (element) => element.style?.color ?? "#FFFFFF",
+    "#FFFFFF",
+  );
+  const sharedCaptionFontSize = getSharedValue(
+    selectedElements,
+    (element) => element.style?.fontSize ?? 16,
+    16,
+  );
+  const sharedCaptionFontFamily = getSharedValue(
+    selectedElements,
+    (element) => element.style?.fontFamily ?? "Arial",
+    "Arial",
+  );
+  const sharedCaptionBackgroundEnabled = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundEnabled ?? true,
+    true,
+  );
+  const sharedCaptionBackgroundWrap = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundWrap ?? true,
+    true,
+  );
+  const sharedCaptionBackgroundColor = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundColor ?? "#000000",
+    "#000000",
+  );
+  const sharedCaptionTextEffect = getSharedValue(
+    selectedElements,
+    (element) => element.style?.textEffect ?? "full",
+    "full",
+  );
+  const sharedCaptionTextAlign = getSharedValue(
+    selectedElements,
+    (element) => element.style?.textAlign ?? "center",
+    "center",
+  );
 
   useEffect(() => {
     return () => {
@@ -151,14 +265,63 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     scheduleTrimCommit(nextWindow.trimStart, nextWindow.trimEnd);
   }
 
+  function updateCaptionStyle(style: Partial<ElementStyle>) {
+    onBulkUpdate({ style } as Partial<ProjectElement>);
+  }
+
+  function renderTransitionEditor(
+    label: "Start" | "End",
+    sharedType: string,
+    currentDuration: number,
+    onChange: (value: Partial<ProjectElement>) => void,
+  ) {
+    return (
+      <div className="space-y-2">
+        <Select
+          label={label}
+          value={sharedType}
+          onChange={(e) =>
+            onChange({
+              [label === "Start" ? "transitionStart" : "transitionEnd"]:
+                e.target.value === "none"
+                  ? null
+                  : {
+                      type: e.target.value,
+                      duration: currentDuration,
+                    },
+            } as Partial<ProjectElement>)
+          }
+          options={transitionOptions}
+        />
+        {sharedType !== "none" ? (
+          <Input
+            label={`${label} Duration`}
+            type="number"
+            step="0.1"
+            min="0.1"
+            value={currentDuration}
+            onChange={(e) =>
+              onChange({
+                [label === "Start" ? "transitionStart" : "transitionEnd"]: {
+                  type: sharedType,
+                  duration: parseFloat(e.target.value),
+                },
+              } as Partial<ProjectElement>)
+            }
+          />
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div className="w-64 bg-slate-900/40 flex flex-col shadow-2xl shrink-0">
       <SectionHeader
         icon={Settings}
         title={
           selectedIds.length > 1
-            ? `Thuộc tính (${selectedIds.length})`
-            : "Thuộc tính"
+            ? `Thuộc Tính (${selectedIds.length})`
+            : "Thuộc Tính"
         }
       />
       <div className="flex-1 overflow-y-auto custom-scrollbar p-2 text-white">
@@ -168,6 +331,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               selectedCount={selectedIds.length}
               selectedElement={selectedElementData}
             />
+
             {selectedIds.length === 1 ? (
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
@@ -210,71 +374,42 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
             {isVisualSelected ? (
               <div className="space-y-4 animate-in fade-in">
-                <PropertySection title="Hiệu ứng video">
+                <PropertySection title="Hiệu Ứng">
                   <div className="flex items-center gap-2 mb-1 px-1">
                     <Stars size={10} className="text-purple-400" />
                   </div>
                   <Select
-                    value={
-                      selectedElements.every(
-                        (el) => el.fx === selectedElements[0].fx,
-                      )
-                        ? selectedElements[0].fx
-                        : "none"
+                    value={sharedEffect}
+                    onChange={(e) =>
+                      onBulkUpdate({
+                        fx:
+                          e.target.value === "none"
+                            ? undefined
+                            : e.target.value,
+                      })
                     }
-                    onChange={(e) => onBulkUpdate({ fx: e.target.value })}
-                    options={[
-                      { label: "Không hiệu ứng", value: "none" },
-                      { label: "Trắng đen (B&W)", value: "blackwhite" },
-                      { label: "Đảo màu (Invert)", value: "invert" },
-                      { label: "Gương dọc (Mirror X)", value: "mirror_x" },
-                      { label: "Gương ngang (Mirror Y)", value: "mirror_y" },
-                      { label: "Gamma (1.5)", value: "gamma" },
-                      { label: "Painting Style", value: "painting" },
-                      { label: "Nhiễu hạt (Noise)", value: "noise" },
-                    ]}
+                    options={effectOptions}
                   />
                 </PropertySection>
-                <PropertySection title="Chuyển cảnh">
+
+                <PropertySection title="Transition">
                   <div className="flex items-center gap-2 mb-1 px-1">
                     <Wind size={10} className="text-blue-400" />
                   </div>
-                  <Select
-                    label="Cơ chế"
-                    value={
-                      selectedElements.every(
-                        (el) =>
-                          el.transitionType ===
-                          selectedElements[0].transitionType,
-                      )
-                        ? selectedElements[0].transitionType
-                        : "none"
-                    }
-                    onChange={(e) =>
-                      onBulkUpdate({ transitionType: e.target.value })
-                    }
-                    options={[
-                      { label: "Không chuyển cảnh", value: "none" },
-                      { label: "Chồng mờ vào", value: "crossfadein" },
-                      { label: "Chồng mờ ra", value: "crossfadeout" },
-                      { label: "Mờ dần vào", value: "fadein" },
-                      { label: "Mờ dần ra", value: "fadeout" },
-                    ]}
-                  />
-                  {selectedElements[0].transitionType !== "none" ? (
-                    <Input
-                      label="Thời lượng (giây)"
-                      type="number"
-                      step="0.1"
-                      min="0.1"
-                      value={selectedElements[0].transitionDuration || 1}
-                      onChange={(e) =>
-                        onBulkUpdate({
-                          transitionDuration: parseFloat(e.target.value),
-                        })
-                      }
-                    />
-                  ) : null}
+                  <div className="space-y-3">
+                    {renderTransitionEditor(
+                      "Start",
+                      sharedTransitionStart,
+                      selectedElements[0]?.transitionStart?.duration || 1,
+                      onBulkUpdate,
+                    )}
+                    {renderTransitionEditor(
+                      "End",
+                      sharedTransitionEnd,
+                      selectedElements[0]?.transitionEnd?.duration || 1,
+                      onBulkUpdate,
+                    )}
+                  </div>
                 </PropertySection>
               </div>
             ) : null}
@@ -291,35 +426,111 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                     onChange={(value) => onBulkUpdate({ volume: value })}
                   />
                 ) : null}
+
                 {selectedElements[0]?.type === "caption" ? (
-                  <div className="space-y-1">
-                    <label className="text-[8px] text-slate-600 font-black uppercase tracking-widest ml-1">
-                      Nội dung phụ đề
-                    </label>
-                    <textarea
-                      value={
-                        selectedElements.every(
-                          (el) => el.text === selectedElements[0].text,
-                        )
-                          ? selectedElements[0].text
-                          : ""
-                      }
-                      onChange={(e) => onBulkUpdate({ text: e.target.value })}
-                      placeholder="..."
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2 text-[10px] outline-none font-mono h-32 shadow-inner leading-relaxed"
-                    />
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        label="Background"
+                        value={
+                          sharedCaptionBackgroundEnabled ? "true" : "false"
+                        }
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundEnabled: e.target.value === "true",
+                          })
+                        }
+                        options={booleanOptions}
+                      />
+                      <Select
+                        label="Wrap text"
+                        value={sharedCaptionBackgroundWrap ? "true" : "false"}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundWrap: e.target.value === "true",
+                          })
+                        }
+                        options={booleanOptions}
+                      />
+                      <Input
+                        label="Màu chữ"
+                        type="color"
+                        value={sharedCaptionColor}
+                        onChange={(e) =>
+                          updateCaptionStyle({ color: e.target.value })
+                        }
+                      />
+                      <Input
+                        label="Màu nền"
+                        type="color"
+                        value={sharedCaptionBackgroundColor}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundColor: e.target.value,
+                          })
+                        }
+                      />
+                      <Input
+                        label="Font size"
+                        type="number"
+                        min="8"
+                        max="200"
+                        value={sharedCaptionFontSize}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            fontSize: parseInt(e.target.value || "16", 10),
+                          })
+                        }
+                      />
+                      <Select
+                        label="Font family"
+                        value={sharedCaptionFontFamily}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            fontFamily: e.target.value,
+                          })
+                        }
+                        options={fontFamilyOptions}
+                      />
+                      <Select
+                        label="Hiệu ứng text"
+                        value={sharedCaptionTextEffect}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            textEffect: e.target.value as
+                              | "full"
+                              | "word-by-word",
+                          })
+                        }
+                        options={textEffectOptions}
+                      />
+                      <Select
+                        label="Text align"
+                        value={sharedCaptionTextAlign}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            textAlign: e.target.value as
+                              | "left"
+                              | "center"
+                              | "right",
+                          })
+                        }
+                        options={textAlignOptions}
+                      />
+                    </div>
+
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      className="w-full"
+                      onClick={onExportSelectedCaptions}
+                    >
+                      <Download size={12} /> Export SRT
+                    </Button>
                   </div>
                 ) : null}
               </div>
             ) : null}
-            <Button
-              variant="danger"
-              size="md"
-              className="w-full mt-2"
-              onClick={onRemoveSelected}
-            >
-              <Trash2 size={12} /> Xóa đã chọn
-            </Button>
           </div>
         ) : (
           <div className="h-full flex flex-col items-center justify-center opacity-10 text-center text-white">

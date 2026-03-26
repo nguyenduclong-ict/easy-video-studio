@@ -2,8 +2,36 @@ import { useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { pyApi } from "../api";
 import { generateId } from "../constants";
-import type { AISuggestion, Project, ProjectElement } from "../types";
-import type { AiGenConfig, AudioGenParams, CaptionParams } from "./appShared";
+import type {
+  AISuggestion,
+  Project,
+  ProjectAsset,
+  ProjectElement,
+} from "../types";
+import {
+  getElementAssetPath,
+  upsertProjectAssets,
+} from "../utils/projectAssets";
+import type {
+  AiFeature,
+  AiGenConfig,
+  AudioGenParams,
+  CaptionParams,
+} from "./appShared";
+
+function createDefaultCaptionStyle() {
+  return {
+    position: "bottom" as const,
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontFamily: "Arial",
+    backgroundEnabled: true,
+    backgroundColor: "#000000",
+    backgroundWrap: true,
+    textEffect: "full" as const,
+    textAlign: "center" as const,
+  };
+}
 
 interface UseAIStudioOptions {
   aiGenConfig: AiGenConfig;
@@ -34,7 +62,9 @@ export function useAIStudio({
   setCaptionParams,
   setProject,
 }: UseAIStudioOptions) {
-  const [isAssetGenModalOpen, setIsAssetGenModalOpen] = useState(false);
+  const [activeAiFeature, setActiveAiFeature] = useState<AiFeature | null>(
+    null,
+  );
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<AISuggestion[]>([]);
   const [reviewTask, setReviewTask] = useState<"image" | "audio" | null>(null);
@@ -50,8 +80,8 @@ export function useAIStudio({
     setReviewTask(null);
   }
 
-  function handleCloseAIStudio() {
-    setIsAssetGenModalOpen(false);
+  function closeAiFeature() {
+    setActiveAiFeature(null);
     resetSuggestionReview();
     setAiTaskError(null);
   }
@@ -67,7 +97,7 @@ export function useAIStudio({
     return res.path;
   }
 
-  function handleOpenAIStudio() {
+  function openAiFeature(feature: AiFeature) {
     if (selectedIds.length === 1 && selectedElementData?.type === "audio") {
       const targetDuration = Math.max(
         1,
@@ -80,17 +110,14 @@ export function useAIStudio({
         targetDuration,
       }));
     }
-    setIsAssetGenModalOpen(true);
+    setActiveAiFeature(feature);
+    setAiTaskError(null);
+    resetSuggestionReview();
   }
 
-  async function handleAITask(
-    task: "extract" | "caption" | "image" | "audio" | "voice",
-  ) {
+  async function handleAITask(task: AiFeature) {
     if (!project) return;
     setAiTaskError(null);
-    if (task !== "image" && task !== "audio") {
-      setIsAssetGenModalOpen(false);
-    }
     setIsProcessingAI(true);
 
     try {
@@ -110,6 +137,7 @@ export function useAIStudio({
         if (!res.success || !res.path) {
           throw new Error(res.error ?? "Voice generation failed");
         }
+        const voicePath = res.path;
         const newAudio: ProjectElement = {
           id: generateId("el"),
           type: "audio",
@@ -121,12 +149,25 @@ export function useAIStudio({
           trimStart: 0,
           trimEnd: res.duration ?? 5,
           volume: 100,
-          url: res.path,
+          assetId: `asset-${generateId("tts")}`,
+          url: voicePath,
         };
         applyProjectUpdate((prev) => ({
           ...prev,
+          assets: [
+            ...(prev.assets ?? []),
+            {
+              id: newAudio.assetId!,
+              kind: "audio",
+              name: newAudio.name ?? "Voice.mp3",
+              path: voicePath,
+              duration: res.duration ?? 5,
+              sourceKey: `tts:${voicePath}`,
+            } satisfies ProjectAsset,
+          ],
           elements: [...prev.elements, newAudio],
         }));
+        closeAiFeature();
         return;
       }
 
@@ -153,6 +194,7 @@ export function useAIStudio({
               }
             : null,
         );
+        closeAiFeature();
         return;
       }
 
@@ -161,11 +203,12 @@ export function useAIStudio({
           (element) =>
             element.id === selectedIds[0] && element.type === "audio",
         );
-        if (!selectedAudio?.url) {
+        const audioPath = getElementAssetPath(project, selectedAudio);
+        if (!selectedAudio || !audioPath) {
           throw new Error("Select one audio track before generating captions.");
         }
         const res = await pyApi.runSTT(
-          selectedAudio.url,
+          audioPath,
           captionParams.language,
           "audio",
           true,
@@ -182,17 +225,14 @@ export function useAIStudio({
             text: segment.text,
             start: selectedAudio.start + segment.start,
             end: selectedAudio.start + segment.end,
-            style: {
-              position: "bottom",
-              color: "#FFFFFF",
-              fontSize: 42,
-            },
+            style: createDefaultCaptionStyle(),
           }),
         );
         applyProjectUpdate((prev) => ({
           ...prev,
           elements: [...prev.elements, ...captionElements],
         }));
+        closeAiFeature();
         return;
       }
 
@@ -290,11 +330,10 @@ export function useAIStudio({
             : element.trimEnd,
       }));
       applyProjectUpdate((prev) => ({
-        ...prev,
+        ...upsertProjectAssets(prev, res.importedAssets ?? []),
         elements: [...prev.elements, ...importedElements],
       }));
-      resetSuggestionReview();
-      setIsAssetGenModalOpen(false);
+      closeAiFeature();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setAiTaskError(message);
@@ -305,18 +344,18 @@ export function useAIStudio({
   }
 
   return {
+    activeAiFeature,
     aiSuggestions,
     aiTaskError,
     handleAITask,
     handleAcceptAllSuggestions,
-    handleCloseAIStudio,
     handleImportSuggestions,
-    handleOpenAIStudio,
     handleRejectAllSuggestions,
     handleSuggestionStatusChange,
-    isAssetGenModalOpen,
     isAudioSelected,
     isProcessingAI,
+    closeAiFeature,
+    openAiFeature,
     reviewTask,
     setAiTaskError,
     setAudioGenParams,

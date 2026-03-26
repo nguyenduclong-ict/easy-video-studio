@@ -1,5 +1,4 @@
 import {
-  ChevronRight,
   FileAudio,
   Image as ImageIcon,
   MessageSquare,
@@ -10,11 +9,13 @@ import {
 import { Button, Input, ModalFrame, Select } from "../atoms";
 import { PromptSection, ReviewToolbar, SuggestionCard } from "../molecules";
 import type { AISuggestion } from "../../types";
+import type { AiFeature } from "../../hooks/appShared";
 
 interface AIStudioModalProps {
-  isOpen: boolean;
+  activeFeature: AiFeature | null;
   onClose: () => void;
   isAudioSelected: boolean;
+  isProcessingAI: boolean;
   audioGenParams: { voice: string; speed: string; pitch: number };
   setAudioGenParams: React.Dispatch<
     React.SetStateAction<{ voice: string; speed: string; pitch: number }>
@@ -27,7 +28,7 @@ interface AIStudioModalProps {
   setAiGenConfig: React.Dispatch<
     React.SetStateAction<{ targetDuration: number }>
   >;
-  onAITask: (task: "extract" | "caption" | "image" | "audio" | "voice") => void;
+  onAITask: (task: AiFeature) => void;
   suggestions: AISuggestion[];
   reviewTask: "image" | "audio" | null;
   onSuggestionStatusChange: (
@@ -40,10 +41,34 @@ interface AIStudioModalProps {
   aiTaskError: string | null;
 }
 
+const sttModelOptions = [
+  { label: "tiny", value: "tiny" },
+  { label: "base", value: "base" },
+  { label: "small", value: "small" },
+  { label: "medium", value: "medium" },
+  { label: "large", value: "large" },
+];
+
+const featureMeta: Record<
+  AiFeature,
+  {
+    icon: typeof Sparkles;
+    title: string;
+    width: string;
+  }
+> = {
+  extract: { icon: FileAudio, title: "Tách kịch bản", width: "w-[360px]" },
+  caption: { icon: MessageSquare, title: "Tạo phụ đề", width: "w-[380px]" },
+  image: { icon: ImageIcon, title: "Tìm hình ảnh", width: "w-[420px]" },
+  audio: { icon: Music, title: "Tìm nhạc nền", width: "w-[420px]" },
+  voice: { icon: Mic2, title: "Tạo giọng đọc", width: "w-[420px]" },
+};
+
 const AIStudioModal: React.FC<AIStudioModalProps> = ({
-  isOpen,
+  activeFeature,
   onClose,
   isAudioSelected,
+  isProcessingAI,
   audioGenParams,
   setAudioGenParams,
   captionParams,
@@ -59,7 +84,12 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   onImportSuggestions,
   aiTaskError,
 }) => {
-  const isReviewMode = reviewTask !== null;
+  const feature = activeFeature;
+  const isOpen = feature !== null;
+  const meta = feature ? featureMeta[feature] : null;
+  const isReviewMode =
+    feature !== null &&
+    (reviewTask === feature || (feature === "audio" && reviewTask === "audio"));
   const validSuggestions = suggestions.filter(
     (item) => item.status !== "invalid",
   );
@@ -67,118 +97,151 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
     (item) => item.status === "accepted",
   );
 
-  return (
-    <ModalFrame
-      isOpen={isOpen}
-      onClose={onClose}
-      title="AI Studio"
-      icon={Sparkles}
-      width="w-[420px]"
-    >
-      {isReviewMode ? (
-        <div className="space-y-3 text-white">
-          <ReviewToolbar
-            reviewTask={reviewTask}
-            onAcceptAll={onAcceptAllSuggestions}
-            onRejectAll={onRejectAllSuggestions}
+  if (!feature || !meta) {
+    return null;
+  }
+
+  const renderReview = () => (
+    <div className="space-y-3 text-white">
+      <ReviewToolbar
+        reviewTask={reviewTask!}
+        onAcceptAll={onAcceptAllSuggestions}
+        onRejectAll={onRejectAllSuggestions}
+      />
+      <div className="max-h-[420px] overflow-y-auto custom-scrollbar space-y-2 pr-1">
+        {suggestions.map((item) => (
+          <SuggestionCard
+            key={item.id}
+            item={item}
+            onStatusChange={onSuggestionStatusChange}
           />
-          <div className="max-h-[420px] overflow-y-auto custom-scrollbar space-y-2 pr-1">
-            {suggestions.map((item) => (
-              <SuggestionCard
-                key={item.id}
-                item={item}
-                onStatusChange={onSuggestionStatusChange}
-              />
-            ))}
-          </div>
-          <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-            <span className="text-[10px] text-slate-500">
-              {acceptedSuggestions.length} đã chọn / {validSuggestions.length}{" "}
-              hợp lệ
-            </span>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={onImportSuggestions}
-              disabled={acceptedSuggestions.length === 0}
-            >
-              Nhập mục đã chọn
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2 pr-1 text-white">
+        ))}
+      </div>
+      <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+        <span className="text-[10px] text-slate-500">
+          {acceptedSuggestions.length} đã chọn / {validSuggestions.length} hợp
+          lệ
+        </span>
+        <Button
+          variant="primary"
+          size="md"
+          onClick={onImportSuggestions}
+          disabled={acceptedSuggestions.length === 0}
+        >
+          Nhập mục đã chọn
+        </Button>
+      </div>
+    </div>
+  );
+
+  const renderContent = () => {
+    if (isReviewMode) {
+      return renderReview();
+    }
+
+    if (feature === "audio") {
+      return (
+        <div className="space-y-3 text-white">
           {aiTaskError ? (
             <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[10px] text-red-200">
               {aiTaskError}
             </div>
           ) : null}
+          <div className="rounded-xl border border-slate-700/50 bg-slate-900/40 px-3 py-4 text-[11px] text-slate-300">
+            {isProcessingAI
+              ? "AI đang tìm nhạc nền phù hợp..."
+              : "Đang chuẩn bị danh sách nhạc nền phù hợp."}
+          </div>
+        </div>
+      );
+    }
 
-          <button
-            onClick={() => onAITask("extract")}
-            className="w-full group p-2.5 rounded-xl bg-slate-800/40 border border-slate-700/50 hover:bg-blue-500/10 transition-all flex items-center gap-3 text-left shadow-sm"
+    return (
+      <div className="space-y-3 text-white">
+        {aiTaskError ? (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[10px] text-red-200">
+            {aiTaskError}
+          </div>
+        ) : null}
+
+        {feature === "extract" ? (
+          <PromptSection
+            accentClass="border-l-blue-500 shadow-sm border-blue-500/30"
+            title="Tách kịch bản"
+            icon={<FileAudio size={14} className="text-blue-400" />}
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onAITask("extract")}
+              >
+                Chạy
+              </Button>
+            }
           >
-            <div className="p-1.5 bg-slate-800 border border-slate-700 rounded-xl group-hover:bg-blue-600 text-slate-400 group-hover:text-white transition-colors">
-              <FileAudio size={14} />
-            </div>
-            <div className="flex-1 overflow-hidden">
-              <p className="text-[10px] font-black uppercase tracking-tighter text-slate-200">
-                Chọn file và tách kịch bản
-              </p>
-            </div>
-            <ChevronRight size={12} className="text-slate-700" />
-          </button>
-          <div className="rounded-xl border border-slate-700/50 bg-slate-900/40 p-2.5">
             <Select
               label="Model STT"
               value={captionParams.model}
               onChange={(e) =>
                 setCaptionParams((prev) => ({ ...prev, model: e.target.value }))
               }
+              options={sttModelOptions}
+            />
+          </PromptSection>
+        ) : null}
+
+        {feature === "caption" ? (
+          <PromptSection
+            accentClass="border-l-blue-500 shadow-sm border-blue-500/30"
+            title="Tạo phụ đề"
+            icon={<MessageSquare size={14} className="text-blue-400" />}
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onAITask("caption")}
+                disabled={!isAudioSelected}
+              >
+                Chạy
+              </Button>
+            }
+          >
+            {!isAudioSelected ? (
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
+                Chọn đúng 1 audio clip để tạo phụ đề.
+              </div>
+            ) : null}
+            <Select
+              label="Ngôn ngữ audio"
+              value={captionParams.language}
+              onChange={(e) =>
+                setCaptionParams((prev) => ({
+                  ...prev,
+                  language: e.target.value,
+                }))
+              }
               options={[
-                { label: "tiny", value: "tiny" },
-                { label: "base", value: "base" },
-                { label: "small", value: "small" },
-                { label: "medium", value: "medium" },
-                { label: "large", value: "large" },
+                { label: "Tiếng Việt (vi-VN)", value: "vi-VN" },
+                { label: "English (en-US)", value: "en-US" },
+                { label: "Japanese (ja-JP)", value: "ja-JP" },
+                { label: "Chinese (zh-CN)", value: "zh-CN" },
               ]}
             />
-          </div>
-
-          {isAudioSelected ? (
-            <PromptSection
-              accentClass="border-l-blue-500 shadow-sm border-blue-500/30"
-              title="Tạo phụ đề"
-              icon={<MessageSquare size={14} className="text-blue-400" />}
-              action={
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => onAITask("caption")}
-                >
-                  Chạy
-                </Button>
+            <Select
+              label="Model STT"
+              value={captionParams.model}
+              onChange={(e) =>
+                setCaptionParams((prev) => ({
+                  ...prev,
+                  model: e.target.value,
+                }))
               }
-            >
-              <Select
-                label="Ngôn ngữ audio"
-                value={captionParams.language}
-                onChange={(e) =>
-                  setCaptionParams((prev) => ({
-                    ...prev,
-                    language: e.target.value,
-                  }))
-                }
-                options={[
-                  { label: "Tiếng Việt (vi-VN)", value: "vi-VN" },
-                  { label: "English (en-US)", value: "en-US" },
-                  { label: "Japanese (ja-JP)", value: "ja-JP" },
-                  { label: "Chinese (zh-CN)", value: "zh-CN" },
-                ]}
-              />
-            </PromptSection>
-          ) : null}
+              options={sttModelOptions}
+            />
+          </PromptSection>
+        ) : null}
 
+        {feature === "image" ? (
           <PromptSection
             accentClass="border-l-purple-500/50"
             title="Tìm hình ảnh"
@@ -203,22 +266,9 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               }
             />
           </PromptSection>
+        ) : null}
 
-          <button
-            onClick={() => onAITask("audio")}
-            className="w-full group p-2.5 rounded-xl bg-slate-800/40 border border-slate-700/50 hover:bg-pink-500/10 transition-all flex items-center gap-3 text-left shadow-sm"
-          >
-            <div className="p-1.5 bg-slate-800 border border-slate-700 rounded-xl group-hover:bg-pink-600 text-slate-400 group-hover:text-white transition-colors">
-              <Music size={14} />
-            </div>
-            <div className="flex-1 overflow-hidden">
-              <p className="text-[10px] font-black uppercase tracking-tighter text-slate-200">
-                Tìm nhạc nền
-              </p>
-            </div>
-            <ChevronRight size={12} className="text-slate-700" />
-          </button>
-
+        {feature === "voice" ? (
           <PromptSection
             accentClass="border-l-green-500/50 shadow-sm"
             title="Tạo giọng đọc"
@@ -287,8 +337,20 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               />
             </div>
           </PromptSection>
-        </div>
-      )}
+        ) : null}
+      </div>
+    );
+  };
+
+  return (
+    <ModalFrame
+      isOpen={isOpen}
+      onClose={onClose}
+      title={meta.title}
+      icon={meta.icon}
+      width={meta.width}
+    >
+      {renderContent()}
     </ModalFrame>
   );
 };

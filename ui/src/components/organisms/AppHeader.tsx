@@ -1,9 +1,15 @@
-import { type RefObject } from "react";
+import { useEffect, type RefObject } from "react";
 import {
+  Bot,
   CheckCircle2,
   Download,
+  FileAudio,
   HardDrive,
+  ImagePlus,
   LogOut,
+  MessageSquare,
+  Mic2,
+  Music4,
   RefreshCw,
   Save,
   Settings2,
@@ -12,13 +18,20 @@ import {
 import { Divider, WindowControls } from "../atoms";
 import { MenuActionItem, ProjectMenuButton } from "../molecules";
 import type { Project } from "../../types";
+import type { AiFeature } from "../../hooks/appShared";
 
 interface AppHeaderProps {
   project: Project;
   saveStatus: string;
+  activeAiFeature: AiFeature | null;
+  isAiMenuOpen: boolean;
   isProjectMenuOpen: boolean;
+  setIsAiMenuOpen: (v: boolean) => void;
   setIsProjectMenuOpen: (v: boolean) => void;
+  aiMenuRef?: RefObject<HTMLDivElement | null>;
   projectMenuRef?: RefObject<HTMLDivElement | null>;
+  onOpenAiFeature: (feature: Exclude<AiFeature, "audio">) => void;
+  onRunAiAudio: () => void;
   onSave: () => void;
   onExport: () => void;
   onOpenFolder: () => void;
@@ -29,9 +42,15 @@ interface AppHeaderProps {
 const AppHeader: React.FC<AppHeaderProps> = ({
   project,
   saveStatus,
+  activeAiFeature,
+  isAiMenuOpen,
   isProjectMenuOpen,
+  setIsAiMenuOpen,
   setIsProjectMenuOpen,
+  aiMenuRef,
   projectMenuRef,
+  onOpenAiFeature,
+  onRunAiAudio,
   onSave,
   onExport,
   onOpenFolder,
@@ -42,6 +61,47 @@ const AppHeader: React.FC<AppHeaderProps> = ({
     setIsProjectMenuOpen(false);
     action();
   };
+
+  const runAiAction = (action: () => void) => {
+    setIsAiMenuOpen(false);
+    action();
+  };
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      const target = event.target as Node | null;
+
+      if (
+        isProjectMenuOpen &&
+        projectMenuRef?.current &&
+        target &&
+        !projectMenuRef.current.contains(target)
+      ) {
+        setIsProjectMenuOpen(false);
+      }
+
+      if (
+        isAiMenuOpen &&
+        aiMenuRef?.current &&
+        target &&
+        !aiMenuRef.current.contains(target)
+      ) {
+        setIsAiMenuOpen(false);
+      }
+    }
+
+    window.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      window.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [
+    aiMenuRef,
+    isAiMenuOpen,
+    isProjectMenuOpen,
+    projectMenuRef,
+    setIsAiMenuOpen,
+    setIsProjectMenuOpen,
+  ]);
 
   return (
     <header className="border-b border-slate-800 bg-slate-900/90 z-[60] flex items-center justify-between shadow-lg shrink-0 pywebview-drag-region h-10">
@@ -98,6 +158,48 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                   label="Thoát dự án"
                   onClick={() => runMenuAction(onCloseProject)}
                   danger
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="relative" ref={aiMenuRef}>
+          <ProjectMenuButton
+            label="AI"
+            icon={Bot}
+            isOpen={isAiMenuOpen}
+            onToggle={() => setIsAiMenuOpen(!isAiMenuOpen)}
+            active={activeAiFeature !== null}
+          />
+
+          {isAiMenuOpen ? (
+            <div className="absolute top-full left-0 mt-1 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-1 z-[70] ring-1 ring-white/5">
+              <div className="p-1.5 space-y-1">
+                <MenuActionItem
+                  icon={FileAudio}
+                  label="Tách kịch bản"
+                  onClick={() => runAiAction(() => onOpenAiFeature("extract"))}
+                />
+                <MenuActionItem
+                  icon={MessageSquare}
+                  label="Tạo phụ đề"
+                  onClick={() => runAiAction(() => onOpenAiFeature("caption"))}
+                />
+                <MenuActionItem
+                  icon={ImagePlus}
+                  label="Tìm hình ảnh"
+                  onClick={() => runAiAction(() => onOpenAiFeature("image"))}
+                />
+                <MenuActionItem
+                  icon={Music4}
+                  label="Tìm nhạc nền"
+                  onClick={() => runAiAction(onRunAiAudio)}
+                />
+                <MenuActionItem
+                  icon={Mic2}
+                  label="Tạo giọng đọc"
+                  onClick={() => runAiAction(() => onOpenAiFeature("voice"))}
                 />
               </div>
             </div>

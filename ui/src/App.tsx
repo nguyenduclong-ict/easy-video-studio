@@ -14,6 +14,7 @@ import {
   TrackContextMenu,
   WelcomeScreen,
 } from "./components";
+import { pyApi } from "./api";
 import {
   type DragAvatarState,
   type DragPreviewState,
@@ -26,12 +27,23 @@ import {
   useTimelineDnd,
 } from "./hooks";
 import type { ProjectElement } from "./types";
+import type { AiFeature } from "./hooks/appShared";
+import {
+  removeProjectAssetRecord,
+  upsertProjectAssets,
+} from "./utils/projectAssets";
+import { filesToUploads } from "./utils/uploads";
 
 const App = () => {
-  const [leftSidebarTab, setLeftSidebarTab] = useState("script");
+  const [leftSidebarTab, setLeftSidebarTab] = useState<
+    "script" | "library" | "assets"
+  >("script");
   const [libraryFilter, setLibraryFilter] = useState<
-    "image" | "video" | "audio" | "transition"
+    "image" | "video" | "audio" | "effect" | "transition"
   >("image");
+  const [assetsFilter, setAssetsFilter] = useState<"image" | "video" | "audio">(
+    "image",
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionBox, setSelectionBox] = useState<{
     x1: number;
@@ -45,7 +57,9 @@ const App = () => {
   const [draftElement, setDraftElement] = useState<ProjectElement | null>(null);
   const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
   const [dragAvatar, setDragAvatar] = useState<DragAvatarState | null>(null);
+  const [isAiMenuOpen, setIsAiMenuOpen] = useState(false);
 
+  const aiMenuRef = useRef<HTMLDivElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
@@ -76,6 +90,7 @@ const App = () => {
     handleInteractionStart,
     handleRulerMouseDown,
     handleTimelineMouseDown,
+    snapGuide: interactionSnapGuide,
   } = useTimeline({
     project: projectSession.project,
     timelineTracks: projectSession.timelineTracks,
@@ -123,6 +138,16 @@ const App = () => {
         (el) => el.type === "image" || el.type === "video",
       ),
     [selectedElements, selectedIds],
+  );
+
+  const canSplitSelected = useMemo(
+    () =>
+      selectedElements.some(
+        (element) =>
+          playback.currentTime > element.start + 0.001 &&
+          playback.currentTime < element.end - 0.001,
+      ),
+    [playback.currentTime, selectedElements],
   );
 
   const aiStudio = useAIStudio({
@@ -182,7 +207,88 @@ const App = () => {
     timelineDnd.clearTimelineOverlays();
   }
 
+  function handleOpenAiFeature(feature: Exclude<AiFeature, "audio">) {
+    aiStudio.openAiFeature(feature);
+  }
+
+  function handleRunAiAudio() {
+    aiStudio.openAiFeature("audio");
+    void aiStudio.handleAITask("audio");
+  }
+
+  async function handleAddProjectAssets(paths: string[]) {
+    if (!projectSession.project || paths.length === 0) {
+      return;
+    }
+    const result = await pyApi.addProjectAssets(paths, projectSession.project);
+    if (!result.success || !result.data) {
+      alert(result.error ?? "Could not add project assets");
+      return;
+    }
+    projectSession.applyProjectUpdate((prev) =>
+      upsertProjectAssets(prev, result.data!),
+    );
+  }
+
+  async function handleUploadProjectFiles(files: File[]) {
+    if (!projectSession.project || files.length === 0) {
+      return;
+    }
+    const uploads = await filesToUploads(files);
+    const result = await pyApi.addProjectUploads(
+      uploads,
+      projectSession.project,
+    );
+    if (!result.success || !result.data) {
+      alert(result.error ?? "Could not upload project assets");
+      return;
+    }
+    projectSession.applyProjectUpdate((prev) =>
+      upsertProjectAssets(prev, result.data!),
+    );
+  }
+
+  async function handleRemoveProjectAsset(assetId: string) {
+    if (!projectSession.project) {
+      return;
+    }
+    const result = await pyApi.removeProjectAsset(
+      assetId,
+      projectSession.project,
+    );
+    if (!result.success) {
+      alert(result.error ?? "Could not remove project asset");
+      return;
+    }
+    projectSession.applyProjectUpdate((prev) =>
+      removeProjectAssetRecord(prev, assetId),
+    );
+  }
+
+  async function handleExportSelectedCaptions() {
+    const selectedCaptions = selectedElements
+      .filter((element) => element.type === "caption")
+      .sort((a, b) => a.start - b.start)
+      .map((element) => ({
+        start: element.start,
+        end: element.end,
+        text: element.text ?? "",
+      }));
+    if (selectedCaptions.length === 0) {
+      alert("Select one or more captions to export.");
+      return;
+    }
+    const result = await pyApi.exportSrt(selectedCaptions);
+    if (!result.success) {
+      if (result.error && result.error !== "Cancelled") {
+        alert(result.error);
+      }
+      return;
+    }
+  }
+
   const project = projectSession.project;
+  const snapGuide = timelineDnd.snapGuide ?? interactionSnapGuide;
 
   if (!project) {
     return (
@@ -211,9 +317,15 @@ const App = () => {
         <AppHeader
           project={project}
           saveStatus={projectSession.saveStatus}
+          activeAiFeature={aiStudio.activeAiFeature}
+          isAiMenuOpen={isAiMenuOpen}
           isProjectMenuOpen={projectSession.isProjectMenuOpen}
+          setIsAiMenuOpen={setIsAiMenuOpen}
           setIsProjectMenuOpen={projectSession.setIsProjectMenuOpen}
+          aiMenuRef={aiMenuRef}
           projectMenuRef={projectMenuRef}
+          onOpenAiFeature={handleOpenAiFeature}
+          onRunAiAudio={handleRunAiAudio}
           onSave={projectSession.handleSaveProject}
           onExport={projectSession.handleExportVideo}
           onOpenFolder={projectSession.handleOpenFolder}
@@ -229,13 +341,18 @@ const App = () => {
           setLeftSidebarTab={setLeftSidebarTab}
           libraryFilter={libraryFilter}
           setLibraryFilter={setLibraryFilter}
-          onOpenAIStudio={aiStudio.handleOpenAIStudio}
+          assetsFilter={assetsFilter}
+          setAssetsFilter={setAssetsFilter}
           onLibraryDragStart={library.handleLibraryDragStart}
           onLibraryDragEnd={handleLibraryDragEnd}
           libraryAssets={library.libraryAssets}
+          projectAssets={project.assets ?? []}
           onAddLibraryAssets={library.handleAddLibraryAssets}
           onUploadLibraryFiles={library.handleUploadLibraryFiles}
           onRemoveLibraryAsset={library.handleRemoveLibraryAsset}
+          onAddProjectAssets={handleAddProjectAssets}
+          onUploadProjectFiles={handleUploadProjectFiles}
+          onRemoveProjectAsset={handleRemoveProjectAsset}
         />
       }
       preview={
@@ -264,7 +381,7 @@ const App = () => {
           isVisualSelected={isVisualSelected}
           onUpdateElement={timelineDnd.updateElement}
           onBulkUpdate={timelineDnd.bulkUpdateElements}
-          onRemoveSelected={timelineDnd.removeSelectedElements}
+          onExportSelectedCaptions={handleExportSelectedCaptions}
         />
       }
       timeline={
@@ -274,10 +391,12 @@ const App = () => {
           duration={projectSession.duration}
           currentTime={playback.currentTime}
           selectedIds={selectedIds}
+          canSplitSelected={canSplitSelected}
           selectionBox={selectionBox}
           draftElement={draftElement}
           dragPreview={dragPreview}
           dragAvatar={dragAvatar}
+          snapGuide={snapGuide}
           tracksContainerRef={tracksContainerRef}
           playheadRef={playheadRef}
           activeInteraction={activeInteraction}
@@ -296,6 +415,8 @@ const App = () => {
           onTrackDragLeave={timelineDnd.handleTrackDragLeave}
           onTrackDrop={timelineDnd.handleTrackDrop}
           onTrackContextMenu={timelineDnd.handleTrackContextMenu}
+          onClipDragOver={timelineDnd.handleClipDragOver}
+          onClipDrop={timelineDnd.handleClipDrop}
           onRemoveSelected={timelineDnd.removeSelectedElements}
           onSplitSelected={timelineDnd.splitSelectedAtPlayhead}
         />
@@ -340,9 +461,10 @@ const App = () => {
       />
 
       <AIStudioModal
-        isOpen={aiStudio.isAssetGenModalOpen}
-        onClose={aiStudio.handleCloseAIStudio}
+        activeFeature={aiStudio.activeAiFeature}
+        onClose={aiStudio.closeAiFeature}
         isAudioSelected={aiStudio.isAudioSelected}
+        isProcessingAI={aiStudio.isProcessingAI}
         audioGenParams={settings.audioGenParams}
         setAudioGenParams={settings.setAudioGenParams}
         captionParams={settings.captionParams}

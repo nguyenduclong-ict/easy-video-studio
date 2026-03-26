@@ -139,13 +139,14 @@ class Api:
         except Exception:
             return [] if allow_multiple else None
 
-    def save_file_dialog(self, save_filename="project.json"):
+    def save_file_dialog(self, save_filename="project.json", file_types=None):
         if not webview.windows:
             return None
         try:
             result = webview.windows[0].create_file_dialog(
                 SAVE_DIALOG_KIND,
                 save_filename=save_filename,
+                file_types=file_types or tuple(),
             )
             return result if isinstance(result, str) else result[0] if result else None
         except Exception:
@@ -216,40 +217,47 @@ class Api:
         )
         if not path:
             return {"success": False, "error": "Cancelled"}
+        if not isinstance(path, str):
+            return {"success": False, "error": "Invalid file selection"}
         result = project.load_project_from_path(path)
         self._allow_project_from_result(result)
         return result
 
-    def delete_project_assets(self, paths_json: str, project_path: str):
+    def add_project_assets(self, paths_json: str, project_json: str):
         try:
             paths = json.loads(paths_json)
+            project_data = json.loads(project_json)
             if not isinstance(paths, list):
                 return {"success": False, "error": "Invalid paths payload"}
-            if not project_path:
-                return {"success": True, "deleted": 0}
+            if not isinstance(project_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+            result = library.add_project_assets(paths, project_data)
+            if result.get("success"):
+                for item in result.get("data", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
 
-            project_root = os.path.abspath(project_path)
-            deleted = 0
-            failed: list[str] = []
-            for raw_path in paths:
-                if not isinstance(raw_path, str) or not raw_path:
-                    continue
-                if raw_path.startswith("http://") or raw_path.startswith("https://"):
-                    continue
-                candidate = os.path.abspath(raw_path)
-                try:
-                    if os.path.commonpath([candidate, project_root]) != project_root:
-                        continue
-                except Exception:
-                    continue
-                if os.path.isfile(candidate):
-                    try:
-                        os.remove(candidate)
-                        deleted += 1
-                    except Exception:
-                        failed.append(candidate)
-
-            return {"success": True, "deleted": deleted, "failed": failed}
+    def add_project_uploads(self, uploads_json: str, project_json: str):
+        try:
+            uploads = json.loads(uploads_json)
+            project_data = json.loads(project_json)
+            if not isinstance(uploads, list):
+                return {"success": False, "error": "Invalid uploads payload"}
+            if not isinstance(project_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+            result = library.add_project_uploads(uploads, project_data)
+            if result.get("success"):
+                for item in result.get("data", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
@@ -264,6 +272,8 @@ class Api:
         )
         if not path:
             return {"success": False, "error": "Cancelled"}
+        if not isinstance(path, str):
+            return {"success": False, "error": "Invalid file selection"}
         return {
             "success": True,
             "path": path,
@@ -353,10 +363,19 @@ class Api:
             if result.get("success"):
                 data = result.get("data")
                 if isinstance(data, dict):
-                    asset_path = data.get("url")
+                    asset_path = data.get("path")
                     if isinstance(asset_path, str):
                         self._allow_media_path(asset_path)
             return result
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def remove_project_asset(self, asset_id: str, project_json: str):
+        try:
+            project_data = json.loads(project_json)
+            if not isinstance(project_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+            return library.remove_project_asset(asset_id, project_data)
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
@@ -368,11 +387,30 @@ class Api:
 
     def import_srt(self):
         path = self.open_file_dialog(
-            file_types=("SRT files (*.srt)", "All files (*.*)")
+            file_types=("SRT files (*.srt)", "All files (*.*)"),
+            allow_multiple=False,
         )
         if not path:
             return {"success": False, "error": "Cancelled"}
-        return subtitles.parse_srt_file(path)
+        if isinstance(path, str):
+            return subtitles.parse_srt_file(path)
+        return {"success": False, "error": "Invalid file selection"}
+
+    def export_srt(self, captions_json: str):
+        try:
+            captions = json.loads(captions_json)
+            if not isinstance(captions, list):
+                return {"success": False, "error": "Invalid captions payload"}
+            path = self.save_file_dialog(
+                "captions.srt",
+                file_types=("SRT files (*.srt)", "All files (*.*)"),
+            )
+            if not path:
+                return {"success": False, "error": "Cancelled"}
+            self._allow_media_path(path)
+            return subtitles.export_srt_file(path, captions)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
 
     def open_folder(self, path: str):
         if not path:
@@ -409,8 +447,8 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
-    def export_video(self, elements_json: str, config_json: str):
-        return render.render_video(elements_json, config_json)
+    def export_video(self, project_json: str, config_json: str):
+        return render.render_video(project_json, config_json)
 
     def run_tts(
         self,
@@ -478,6 +516,13 @@ class Api:
         try:
             items = json.loads(items_json)
             project_data = json.loads(project_json)
-            return ai_search.download_suggested_assets(items, project_data)
+            result = ai_search.download_suggested_assets(items, project_data)
+            if result.get("success"):
+                for item in result.get("importedAssets", []):
+                    if isinstance(item, dict):
+                        item_path = item.get("path")
+                        if isinstance(item_path, str):
+                            self._allow_media_path(item_path)
+            return result
         except Exception as exc:
             return {"success": False, "error": str(exc)}

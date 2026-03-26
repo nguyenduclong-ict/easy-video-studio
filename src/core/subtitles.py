@@ -62,3 +62,86 @@ def parse_srt_file(path: str) -> dict[str, Any]:
         )
 
     return {"success": True, "segments": segments}
+
+
+def _seconds_to_timestamp(value: float) -> str:
+    total_milliseconds = max(0, int(round(value * 1000)))
+    hours = total_milliseconds // 3_600_000
+    minutes = (total_milliseconds % 3_600_000) // 60_000
+    seconds = (total_milliseconds % 60_000) // 1_000
+    milliseconds = total_milliseconds % 1_000
+    return f"{hours:02}:{minutes:02}:{seconds:02},{milliseconds:03}"
+
+
+def _normalize_export_path(path: str) -> str:
+    normalized = path.strip()
+    if not normalized:
+        return normalized
+    root, ext = os.path.splitext(normalized)
+    if ext.lower() != ".srt":
+        return f"{normalized}.srt" if ext == "" else f"{root}.srt"
+    return normalized
+
+
+def export_srt_file(path: str, segments: list[dict[str, Any]]) -> dict[str, Any]:
+    if not path:
+        return {"success": False, "error": "Path is empty"}
+    if not isinstance(segments, list):
+        return {"success": False, "error": "Invalid captions payload"}
+
+    normalized_path = _normalize_export_path(path)
+    if not normalized_path:
+        return {"success": False, "error": "Path is empty"}
+
+    normalized_segments: list[dict[str, float | str]] = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        start = segment.get("start")
+        end = segment.get("end")
+        text = segment.get("text")
+        if not isinstance(start, (int, float)) or not isinstance(end, (int, float)):
+            continue
+        if not isinstance(text, str) or not text.strip():
+            continue
+        start_value = max(0.0, float(start))
+        end_value = max(0.0, float(end))
+        if end_value < start_value:
+            start_value, end_value = end_value, start_value
+        if end_value == start_value:
+            end_value = start_value + 0.001
+        normalized_segments.append(
+            {
+                "start": start_value,
+                "end": end_value,
+                "text": text.strip(),
+            }
+        )
+
+    normalized_segments.sort(key=lambda item: (item["start"], item["end"]))
+    if not normalized_segments:
+        return {"success": False, "error": "No valid captions to export"}
+
+    parent_dir = os.path.dirname(normalized_path)
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+
+    try:
+        with open(normalized_path, "w", encoding="utf-8") as f:
+            for index, segment in enumerate(normalized_segments, start=1):
+                start_value = float(segment["start"])
+                end_value = float(segment["end"])
+                text_value = str(segment["text"])
+                f.write(f"{index}\n")
+                f.write(
+                    f"{_seconds_to_timestamp(start_value)} --> {_seconds_to_timestamp(end_value)}\n"
+                )
+                f.write(f"{text_value}\n\n")
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+    return {
+        "success": True,
+        "path": normalized_path,
+        "count": len(normalized_segments),
+    }

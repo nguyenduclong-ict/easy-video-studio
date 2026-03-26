@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { DragEvent } from "react";
 import { pyApi } from "../api";
-import type { LibraryAsset } from "../types";
+import type { LibraryAsset, ProjectAsset } from "../types";
+import type { TransitionPreset } from "../utils/editorPresets";
+import { filesToUploads } from "../utils/uploads";
 
 export function useLibraryManager() {
   const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([]);
@@ -61,22 +63,7 @@ export function useLibraryManager() {
     kind: "image" | "video" | "audio",
     files: File[],
   ) {
-    const uploads = await Promise.all(
-      files.map(async (file) => {
-        const buffer = await file.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        let binary = "";
-        const chunkSize = 0x8000;
-        for (let index = 0; index < bytes.length; index += chunkSize) {
-          const chunk = bytes.subarray(index, index + chunkSize);
-          binary += String.fromCharCode(...chunk);
-        }
-        return {
-          name: file.name,
-          contentBase64: window.btoa(binary),
-        };
-      }),
-    );
+    const uploads = await filesToUploads(files);
     const res = await pyApi.addLibraryUploads(kind, uploads);
     if (!res.success) {
       alert(res.error ?? "Library upload failed");
@@ -96,7 +83,31 @@ export function useLibraryManager() {
 
   function handleLibraryDragStart(e: DragEvent, item: Record<string, unknown>) {
     let payload: Record<string, unknown>;
-    if (
+    if ("assetId" in item && "kind" in item) {
+      payload = {
+        source: "projectAsset",
+        assetId: item.assetId,
+        kind: item.kind,
+        name: item.name,
+        duration: item.duration,
+      };
+    } else if ("effectType" in item) {
+      payload = {
+        source: "effect",
+        kind: "effect",
+        effectType: item.effectType,
+        name: item.name,
+      };
+    } else if ("transition" in item) {
+      const preset = item as unknown as TransitionPreset;
+      payload = {
+        source: "transition",
+        kind: "transition",
+        name: preset.name,
+        transitionType: preset.transition.type,
+        transitionDuration: preset.transition.duration,
+      };
+    } else if (
       "kind" in item &&
       (item.kind === "image" || item.kind === "video" || item.kind === "audio")
     ) {
@@ -117,6 +128,15 @@ export function useLibraryManager() {
     setActiveLibraryDragPayload(payload);
     e.dataTransfer.effectAllowed = "copyMove";
     e.dataTransfer.setData("resource", JSON.stringify(payload));
+  }
+
+  function getProjectAssetDragItem(asset: ProjectAsset) {
+    return {
+      assetId: asset.id,
+      kind: asset.kind,
+      name: asset.name,
+      duration: asset.duration,
+    };
   }
 
   function handleLibraryDragEnd() {
@@ -142,6 +162,7 @@ export function useLibraryManager() {
     activeLibraryDragPayload,
     clearActiveLibraryDragPayload: () => setActiveLibraryDragPayload(null),
     getDragPayload,
+    getProjectAssetDragItem,
     handleAddLibraryAssets,
     handleLibraryDragEnd,
     handleLibraryDragStart,

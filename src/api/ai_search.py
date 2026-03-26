@@ -9,6 +9,7 @@ from typing import Any
 from urllib import error, request
 
 from src.api.providers import create_provider
+from src.core import library
 from src.core.env import PROJECTS_DIR
 from src.core.settings import resolve_feature_provider
 
@@ -229,6 +230,7 @@ def _download_file(url: str, destination: Path) -> dict[str, Any]:
 def download_suggested_assets(
     items: list[dict[str, Any]], project: dict[str, Any]
 ) -> dict[str, Any]:
+    imported_assets = []
     imported_elements = []
     failed_items = []
 
@@ -260,15 +262,23 @@ def download_suggested_assets(
             )
             continue
 
+        asset = library._build_project_asset(  # type: ignore[attr-defined]
+            "image" if kind == "image" else "audio",
+            str(destination),
+            name=item.get("title") or destination.name,
+            source_key=f"ai:{kind}:{item.get('url')}",
+        )
+        imported_assets.append(asset)
         imported_elements.append(
             {
                 "id": f"ai-{kind}-{index}",
                 "type": "image" if kind == "image" else "audio",
                 "subType": None if kind == "image" else "bgm",
-                "name": item.get("title") or destination.name,
+                "name": asset["name"],
                 "start": float(item.get("suggestedStart", 0)),
                 "end": float(item.get("suggestedEnd", item.get("duration", 5) or 5)),
-                "url": str(destination),
+                "assetId": asset["id"],
+                "url": asset["path"],
                 "volume": 30 if kind == "audio" else None,
                 "sourceUrl": item.get("url"),
                 "config": {
@@ -284,6 +294,7 @@ def download_suggested_assets(
 
     return {
         "success": True,
+        "importedAssets": imported_assets,
         "importedElements": imported_elements,
         "failedItems": failed_items,
     }

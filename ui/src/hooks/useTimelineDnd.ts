@@ -13,17 +13,29 @@ import {
   TRACK_HEADER_WIDTH,
 } from "../constants";
 import type {
+  ElementTransition,
   Project,
+  ProjectAsset,
   ProjectElement,
   TimelineTrack,
   TrackKind,
 } from "../types";
+import { extractFilePaths } from "../utils/dragFiles";
+import {
+  createTimelineElementFromAsset,
+  inferAssetKindFromPath,
+} from "../utils/projectAssets";
 import {
   DEFAULT_CAPTION_DURATION,
   DEFAULT_STILL_DURATION,
-  DEFAULT_TRANSITION_DURATION,
 } from "../utils/timeline";
-import type { DragPreviewState, TrackContextMenuState } from "./appShared";
+import { computeTimelineSnap } from "../utils/timelineSnap";
+import { filesToUploads } from "../utils/uploads";
+import type {
+  DragPreviewState,
+  SnapGuideState,
+  TrackContextMenuState,
+} from "./appShared";
 
 interface UseTimelineDndOptions {
   activeLibraryDragPayload: Record<string, unknown> | null;
@@ -37,6 +49,50 @@ interface UseTimelineDndOptions {
   setSelectedIds: Dispatch<SetStateAction<string[]>>;
   timelineTracks: TimelineTrack[];
   tracksContainerRef: RefObject<HTMLDivElement | null>;
+}
+
+function mergeProjectAssets(prev: Project, incoming: ProjectAsset[]) {
+  const nextAssets = [...(prev.assets ?? [])];
+  const seen = new Set(nextAssets.map((asset) => asset.id));
+  for (const asset of incoming) {
+    if (!seen.has(asset.id)) {
+      nextAssets.push(asset);
+      seen.add(asset.id);
+    }
+  }
+  return nextAssets;
+}
+
+function mergeElementConfig(
+  element: ProjectElement,
+  updates: Partial<ProjectElement>,
+): ProjectElement {
+  return {
+    ...element,
+    ...updates,
+    style:
+      updates.style && typeof updates.style === "object"
+        ? { ...(element.style ?? {}), ...updates.style }
+        : element.style,
+    config:
+      updates.config && typeof updates.config === "object"
+        ? { ...(element.config ?? {}), ...updates.config }
+        : element.config,
+  };
+}
+
+function createDefaultCaptionStyle() {
+  return {
+    position: "bottom" as const,
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontFamily: "Arial",
+    backgroundEnabled: true,
+    backgroundColor: "#000000",
+    backgroundWrap: true,
+    textEffect: "full" as const,
+    textAlign: "center" as const,
+  };
 }
 
 export function useTimelineDnd({
@@ -54,6 +110,7 @@ export function useTimelineDnd({
 }: UseTimelineDndOptions) {
   const [trackContextMenu, setTrackContextMenu] =
     useState<TrackContextMenuState | null>(null);
+  const [snapGuide, setSnapGuide] = useState<SnapGuideState | null>(null);
 
   function getTrackById(trackId: string) {
     return timelineTracks.find((track) => track.id === trackId) ?? null;
@@ -95,7 +152,6 @@ export function useTimelineDnd({
       ) {
         return rawDuration;
       }
-      return DEFAULT_TRANSITION_DURATION;
     }
     return DEFAULT_STILL_DURATION;
   }
@@ -103,35 +159,95 @@ export function useTimelineDnd({
   function clearTimelineOverlays() {
     setDragPreview(null);
     setTrackContextMenu(null);
+    setSnapGuide(null);
+  }
+
+  function getSnappedRange(
+    trackId: string,
+    start: number,
+    duration: number,
+    activeElementId?: string,
+  ) {
+    const snapResult = computeTimelineSnap({
+      operation: "drop",
+      proposedStart: start,
+      proposedEnd: start + duration,
+      elements: project?.elements ?? [],
+      activeElementId,
+      currentTrackId: trackId,
+      pixelsPerSecond: PIXELS_PER_SECOND,
+      minTime: 0,
+    });
+    const snappedStart = snapResult.snapped ? snapResult.snappedTime : start;
+    return {
+      start: snappedStart,
+      end: snappedStart + duration,
+      guide:
+        snapResult.snapped && snapResult.guideTime != null
+          ? { time: snapResult.guideTime, active: true }
+          : null,
+    };
+  }
+
+  function resolveTrackKindForPayload(payload: Record<string, unknown>) {
+    if (payload.kind === "image" || payload.kind === "video") {
+      return "visual" as const;
+    }
+    if (payload.kind === "audio") {
+      return "audio" as const;
+    }
+    return null;
   }
 
   function handleTrackDragOver(e: DragEvent, trackId: string) {
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     const payload = getDragPayload(e);
-    if (!payload) {
-      setDragPreview(null);
+    if (payload) {
+      const kind = resolveTrackKindForPayload(payload);
+      if (!kind) {
+        setDragPreview(null);
+        setSnapGuide(null);
+        return;
+      }
+      const start = getDropStartTime(e.clientX);
+      const durationSeconds = getPayloadDuration(payload);
+      const snappedRange = getSnappedRange(trackId, start, durationSeconds);
+      setSnapGuide(snappedRange.guide);
+      setDragPreview({
+        trackId,
+        start: snappedRange.start,
+        end: snappedRange.end,
+        valid: canDropKindOnTrack(kind, trackId),
+      });
       return;
     }
-    const kind =
-      payload.kind === "image" || payload.kind === "video"
-        ? "visual"
-        : payload.kind === "audio"
-          ? "audio"
-          : payload.kind === "transition"
-            ? "transition"
-            : null;
-    if (!kind) {
+
+    const paths = extractFilePaths(e);
+    if (paths.length === 0) {
       setDragPreview(null);
+      setSnapGuide(null);
       return;
     }
+    const firstKind = inferAssetKindFromPath(paths[0] ?? "");
+    if (!firstKind) {
+      setDragPreview(null);
+      setSnapGuide(null);
+      return;
+    }
+    const trackKind = firstKind === "audio" ? "audio" : "visual";
     const start = getDropStartTime(e.clientX);
-    const durationSeconds = getPayloadDuration(payload);
-    setDragPreview({
+    const snappedRange = getSnappedRange(
       trackId,
       start,
-      end: start + durationSeconds,
-      valid: canDropKindOnTrack(kind, trackId),
+      DEFAULT_STILL_DURATION,
+    );
+    setSnapGuide(snappedRange.guide);
+    setDragPreview({
+      trackId,
+      start: snappedRange.start,
+      end: snappedRange.end,
+      valid: canDropKindOnTrack(trackKind, trackId),
     });
   }
 
@@ -141,6 +257,45 @@ export function useTimelineDnd({
       return;
     }
     setDragPreview((prev) => (prev?.trackId === trackId ? null : prev));
+    setSnapGuide(null);
+  }
+
+  async function addAssetsFromPaths(paths: string[]) {
+    if (!project || paths.length === 0) {
+      return [];
+    }
+    const imported = await pyApi.addProjectAssets(paths, project);
+    if (!imported.success || !imported.data) {
+      alert(imported.error ?? "Could not import files into project assets");
+      return [];
+    }
+    return imported.data;
+  }
+
+  async function addAssetsFromFiles(files: File[]) {
+    if (!project || files.length === 0) {
+      return [];
+    }
+    const uploads = await filesToUploads(files);
+    const imported = await pyApi.addProjectUploads(uploads, project);
+    if (!imported.success || !imported.data) {
+      alert(imported.error ?? "Could not upload files into project assets");
+      return [];
+    }
+    return imported.data;
+  }
+
+  function createElementFromAsset(
+    asset: ProjectAsset,
+    trackId: string,
+    start: number,
+  ) {
+    return createTimelineElementFromAsset(asset, {
+      id: generateId("el"),
+      start,
+      trackId,
+      subType: asset.kind === "audio" ? "bgm" : undefined,
+    });
   }
 
   async function handleTrackDrop(e: DragEvent, trackId: string) {
@@ -150,79 +305,112 @@ export function useTimelineDnd({
       clearActiveLibraryDragPayload();
       return;
     }
+    const start = getDropStartTime(e.clientX);
     const payload = activeLibraryDragPayload ?? getDragPayload(e);
+
     if (!payload) {
+      const paths = extractFilePaths(e);
+      const assets =
+        paths.length > 0
+          ? await addAssetsFromPaths(paths)
+          : await addAssetsFromFiles(Array.from(e.dataTransfer.files ?? []));
+      if (assets.length > 0) {
+        const first = assets[0]!;
+        const trackKind = first.kind === "audio" ? "audio" : "visual";
+        if (canDropKindOnTrack(trackKind, trackId)) {
+          const snappedRange = getSnappedRange(
+            trackId,
+            start,
+            first.duration ?? DEFAULT_STILL_DURATION,
+          );
+          const newElement = createElementFromAsset(
+            first,
+            trackId,
+            snappedRange.start,
+          );
+          applyProjectUpdate((prev) => ({
+            ...prev,
+            assets: mergeProjectAssets(prev, assets),
+            elements: [...prev.elements, newElement],
+          }));
+          setSelectedIds([newElement.id]);
+        }
+      }
       clearTimelineOverlays();
       clearActiveLibraryDragPayload();
       return;
     }
-    const start = getDropStartTime(e.clientX);
 
-    if (payload.source === "library") {
-      if (typeof payload.assetId !== "string") {
-        clearTimelineOverlays();
-        clearActiveLibraryDragPayload();
-        return;
-      }
+    if (payload.source === "library" || payload.source === "projectAsset") {
+      const assetKind = payload.kind;
       if (
-        payload.kind !== "image" &&
-        payload.kind !== "video" &&
-        payload.kind !== "audio"
+        assetKind !== "image" &&
+        assetKind !== "video" &&
+        assetKind !== "audio"
       ) {
         clearTimelineOverlays();
         clearActiveLibraryDragPayload();
         return;
       }
-      const trackKind = payload.kind === "audio" ? "audio" : "visual";
+      const trackKind = assetKind === "audio" ? "audio" : "visual";
       if (!canDropKindOnTrack(trackKind, trackId)) {
         clearTimelineOverlays();
         clearActiveLibraryDragPayload();
         return;
       }
-      const imported = await pyApi.importLibraryAssetToProject(
-        payload.assetId,
-        project,
-      );
-      if (!imported.success || !imported.data) {
-        alert(imported.error ?? "Could not import library asset into project");
+
+      let asset: ProjectAsset | undefined;
+      const importedAssets: ProjectAsset[] = [];
+      if (payload.source === "library") {
+        if (typeof payload.assetId !== "string") {
+          clearTimelineOverlays();
+          clearActiveLibraryDragPayload();
+          return;
+        }
+        const imported = await pyApi.importLibraryAssetToProject(
+          payload.assetId,
+          project,
+        );
+        if (!imported.success || !imported.data) {
+          alert(
+            imported.error ?? "Could not import library asset into project",
+          );
+          clearTimelineOverlays();
+          clearActiveLibraryDragPayload();
+          return;
+        }
+        asset = imported.data;
+        importedAssets.push(imported.data);
+      } else {
+        if (typeof payload.assetId !== "string") {
+          clearTimelineOverlays();
+          clearActiveLibraryDragPayload();
+          return;
+        }
+        asset = (project.assets ?? []).find(
+          (item) => item.id === payload.assetId,
+        );
+      }
+
+      if (!asset) {
         clearTimelineOverlays();
         clearActiveLibraryDragPayload();
         return;
       }
-      const mediaDuration =
-        typeof imported.data.duration === "number" && imported.data.duration > 0
-          ? imported.data.duration
-          : DEFAULT_STILL_DURATION;
-      const newElement: ProjectElement = {
-        id: generateId("el"),
-        type: payload.kind,
-        name: imported.data.name,
-        url: imported.data.url,
-        start,
-        end: start + mediaDuration,
+
+      const snappedRange = getSnappedRange(
         trackId,
-        originalDuration:
-          payload.kind === "audio" || payload.kind === "video"
-            ? typeof imported.data.originalDuration === "number"
-              ? imported.data.originalDuration
-              : mediaDuration
-            : undefined,
-        volume: payload.kind === "audio" ? 100 : imported.data.volume,
-        trimStart:
-          payload.kind === "audio" || payload.kind === "video"
-            ? typeof imported.data.trimStart === "number"
-              ? imported.data.trimStart
-              : 0
-            : undefined,
-        trimEnd:
-          payload.kind === "audio" || payload.kind === "video"
-            ? typeof imported.data.trimEnd === "number"
-              ? imported.data.trimEnd
-              : mediaDuration
-            : undefined,
-      };
+        start,
+        asset.duration ?? DEFAULT_STILL_DURATION,
+      );
+      const newElement = createElementFromAsset(
+        asset,
+        trackId,
+        snappedRange.start,
+      );
       applyProjectUpdate((prev) => ({
         ...prev,
+        assets: mergeProjectAssets(prev, importedAssets),
         elements: [...prev.elements, newElement],
       }));
       setSelectedIds([newElement.id]);
@@ -231,40 +419,102 @@ export function useTimelineDnd({
       return;
     }
 
-    if (payload.source === "transition") {
-      if (!canDropKindOnTrack("transition", trackId)) {
-        clearTimelineOverlays();
-        clearActiveLibraryDragPayload();
-        return;
-      }
-      const transitionDuration =
-        typeof payload.transitionDuration === "number" &&
-        payload.transitionDuration > 0
-          ? payload.transitionDuration
-          : DEFAULT_TRANSITION_DURATION;
-      const newElement: ProjectElement = {
-        id: generateId("el"),
-        type: "effect",
-        subType: "transition",
-        name: typeof payload.name === "string" ? payload.name : "Transition",
-        start,
-        end: start + transitionDuration,
-        trackId,
-        transitionType:
-          typeof payload.transitionType === "string"
-            ? payload.transitionType
-            : "fadein",
-        transitionDuration,
-      };
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: [...prev.elements, newElement],
-      }));
-      setSelectedIds([newElement.id]);
-    }
-
     clearTimelineOverlays();
     clearActiveLibraryDragPayload();
+  }
+
+  function applyTransitionToElement(
+    elementId: string,
+    side: "start" | "end",
+    transition: ElementTransition,
+  ) {
+    applyProjectUpdate((prev) => ({
+      ...prev,
+      elements: prev.elements.map((element) =>
+        element.id === elementId
+          ? {
+              ...element,
+              transitionStart:
+                side === "start"
+                  ? transition
+                  : (element.transitionStart ?? null),
+              transitionEnd:
+                side === "end" ? transition : (element.transitionEnd ?? null),
+            }
+          : element,
+      ),
+    }));
+  }
+
+  function applyEffectToElement(elementId: string, effectType: string) {
+    applyProjectUpdate((prev) => ({
+      ...prev,
+      elements: prev.elements.map((element) =>
+        element.id === elementId
+          ? {
+              ...element,
+              fx: effectType === "none" ? undefined : effectType,
+            }
+          : element,
+      ),
+    }));
+  }
+
+  function handleClipDragOver(e: DragEvent, element: ProjectElement) {
+    const payload = activeLibraryDragPayload ?? getDragPayload(e);
+    if (!payload || !("source" in payload)) {
+      return;
+    }
+    if (
+      payload.source === "effect" &&
+      (element.type === "image" || element.type === "video")
+    ) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      return;
+    }
+    if (
+      payload.source === "transition" &&
+      (element.type === "image" || element.type === "video")
+    ) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }
+
+  function handleClipDrop(e: DragEvent, element: ProjectElement) {
+    const payload = activeLibraryDragPayload ?? getDragPayload(e);
+    if (!payload) {
+      return;
+    }
+    if (
+      payload.source === "effect" &&
+      (element.type === "image" || element.type === "video") &&
+      typeof payload.effectType === "string"
+    ) {
+      e.preventDefault();
+      applyEffectToElement(element.id, payload.effectType);
+      clearActiveLibraryDragPayload();
+      return;
+    }
+    if (
+      payload.source === "transition" &&
+      (element.type === "image" || element.type === "video") &&
+      typeof payload.transitionType === "string"
+    ) {
+      e.preventDefault();
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const side = e.clientX - rect.left <= rect.width / 2 ? "start" : "end";
+      applyTransitionToElement(element.id, side, {
+        type: payload.transitionType,
+        duration:
+          typeof payload.transitionDuration === "number" &&
+          payload.transitionDuration > 0
+            ? payload.transitionDuration
+            : 1,
+      });
+      clearActiveLibraryDragPayload();
+    }
   }
 
   function handleTrackContextMenu(e: MouseEvent, trackId: string) {
@@ -319,11 +569,7 @@ export function useTimelineDnd({
       start: time,
       end: time + DEFAULT_CAPTION_DURATION,
       trackId,
-      style: {
-        position: "bottom",
-        color: "#FFFFFF",
-        fontSize: 42,
-      },
+      style: createDefaultCaptionStyle(),
     };
     applyProjectUpdate((prev) => ({
       ...prev,
@@ -352,11 +598,7 @@ export function useTimelineDnd({
       start: segment.start,
       end: segment.end,
       trackId,
-      style: {
-        position: "bottom",
-        color: "#FFFFFF",
-        fontSize: 42,
-      },
+      style: createDefaultCaptionStyle(),
     }));
     applyProjectUpdate((prev) => ({
       ...prev,
@@ -366,23 +608,6 @@ export function useTimelineDnd({
 
   async function removeSelectedElements() {
     if (!project) return;
-    const selectedElements = project.elements.filter((el) =>
-      selectedIds.includes(el.id),
-    );
-    const assetPaths = Array.from(
-      new Set(
-        selectedElements
-          .map((el) => (typeof el.url === "string" ? el.url : ""))
-          .filter(
-            (url) =>
-              url && !url.startsWith("http://") && !url.startsWith("https://"),
-          ),
-      ),
-    );
-    if (assetPaths.length > 0 && project.path) {
-      await pyApi.deleteProjectAssets(assetPaths, project.path);
-    }
-
     applyProjectUpdate((prev) => ({
       ...prev,
       elements: prev.elements.filter((el) => !selectedIds.includes(el.id)),
@@ -440,7 +665,9 @@ export function useTimelineDnd({
             : el.trimStart,
         trimEnd:
           el.type === "audio" || el.type === "video" ? trimEnd : el.trimEnd,
+        transitionStart: null,
       };
+      left.transitionEnd = null;
 
       nextElements.push(left, right);
       newSelectedIds.push(left.id, right.id);
@@ -458,16 +685,7 @@ export function useTimelineDnd({
     applyProjectUpdate((prev) => ({
       ...prev,
       elements: prev.elements.map((el) =>
-        selectedIds.includes(el.id)
-          ? {
-              ...el,
-              ...updates,
-              config:
-                updates.config && typeof updates.config === "object"
-                  ? { ...(el.config ?? {}), ...updates.config }
-                  : el.config,
-            }
-          : el,
+        selectedIds.includes(el.id) ? mergeElementConfig(el, updates) : el,
       ),
     }));
   }
@@ -476,16 +694,7 @@ export function useTimelineDnd({
     applyProjectUpdate((prev) => ({
       ...prev,
       elements: prev.elements.map((el) =>
-        el.id === id
-          ? {
-              ...el,
-              ...updates,
-              config:
-                updates.config && typeof updates.config === "object"
-                  ? { ...(el.config ?? {}), ...updates.config }
-                  : el.config,
-            }
-          : el,
+        el.id === id ? mergeElementConfig(el, updates) : el,
       ),
     }));
   }
@@ -505,6 +714,8 @@ export function useTimelineDnd({
     bulkUpdateElements,
     clearTimelineOverlays,
     handleAddCaptionAt,
+    handleClipDragOver,
+    handleClipDrop,
     handleDeleteTrack,
     handleImportSrtToTrack,
     handleTrackContextMenu,
@@ -512,6 +723,7 @@ export function useTimelineDnd({
     handleTrackDragOver,
     handleTrackDrop,
     removeSelectedElements,
+    snapGuide,
     splitSelectedAtPlayhead,
     trackContextMenu,
     updateElement,

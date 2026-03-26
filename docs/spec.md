@@ -1,7 +1,7 @@
 ﻿# EASY VIDEO STUDIO - Đặc Tả Ứng Dụng (Application Specification)
 
-> **Phiên bản:** 1.1.1  
-> **Ngày cập nhật:** 2026-03-25  
+> **Phiên bản:** 1.2.0  
+> **Ngày cập nhật:** 2026-03-26  
 > **Mục đích:** Tài liệu đặc tả chức năng của ứng dụng.
 
 ---
@@ -58,22 +58,32 @@ Mỗi phần tử timeline có các nhóm thuộc tính chính:
 
 - Định danh: `id`, `type`, `subType`, `name`
 - Time range: `start`, `end`
-- Nguồn dữ liệu: `url`, `text`
-- Hiển thị (một phần): `style` (position/color/fontSize/...)
+- Nguồn dữ liệu: `assetId`, `url`, `text`
+- Hiển thị (một phần): `style` (position/color/fontSize/fontFamily/background/textAlign/textEffect/...)
 - Audio (một phần): `volume`, `audioConfig`
+- Effects: `fx`
+- Transition theo phần tử: `transitionStart`, `transitionEnd`
 
 > Lưu ý: Spec cho phép transition/effects phong phú, nhưng renderer hiện tại mới hỗ trợ mức cơ bản.
 
-### 3.2 Settings hệ thống
+### 3.2 Project assets
+
+- Project có `assets[]` riêng để quản lý media đã import vào project hiện tại.
+- Một `asset` có thể được tham chiếu bởi nhiều element qua `assetId`.
+- Assets được phân loại theo `image`, `video`, `audio`.
+- Library là nguồn dùng chung; Assets là nguồn cục bộ theo project.
+
+### 3.3 Settings hệ thống
 
 - `providers[]`: danh sách provider (name/type/models/apiKeys/endpoint)
 - `featureConfig`: mapping feature -> provider/model (`imageSearch`, `musicSearch`)
 - `defaults`: tts/caption/whisper mặc định
 
-### 3.3 Project data
+### 3.4 Project data
 
 - Metadata project: `id`, `name`, `path`, `aspectRatio`
 - `script`
+- `assets[]`
 - `elements[]`
 - Lưu dưới `project.json`
 
@@ -95,6 +105,10 @@ Mỗi phần tử timeline có các nhóm thuộc tính chính:
 - Multi-select cơ bản
 - Split clip tại playhead
 - Xóa phần tử đã chọn
+- Snap timeline kiểu CapCut khi move/resize/drop
+- Drag asset từ library/assets/explorer vào timeline
+- Preview guideline khi snap
+- Transition gắn trực tiếp lên từng visual element
 
 ### 4.3 Preview
 
@@ -104,7 +118,11 @@ Mỗi phần tử timeline có các nhóm thuộc tính chính:
 - Fullscreen
 - Chọn aspect ratio cơ bản
 
-### 4.4 AI Studio
+### 4.4 AI
+
+- Entry point AI nằm ở menu `AI` trên title bar
+- Mỗi tính năng AI có modal riêng theo feature
+- `Tìm hình ảnh` và `Tìm nhạc nền` review kết quả ngay trong modal của feature
 
 - **TTS**:
   - Tạo giọng đọc từ script
@@ -126,6 +144,25 @@ Mỗi phần tử timeline có các nhóm thuộc tính chính:
 
 - Export MP4 bằng MoviePy + FFmpeg
 - Composite image/video/audio/caption ở mức cơ bản
+- Export caption đã chọn ra file `.srt`
+
+### 4.7 Library / Assets / Caption tooling
+
+- Tab `Library`:
+  - Media dùng chung
+  - Effects presets
+  - Transition presets
+- Tab `Assets`:
+  - Media đã import vào project
+  - Preview image/video/audio
+  - Kéo thả trực tiếp vào timeline
+- Caption:
+  - Bulk edit nhiều caption cùng lúc
+  - Background on/off
+  - Background wrap text
+  - Chỉnh màu chữ, font size, font family, text align
+  - Chọn text effect: toàn bộ hoặc từng chữ
+  - Export caption đã chọn sang `.srt`
 
 ---
 
@@ -156,6 +193,7 @@ Các nhóm API chính đã có trong bridge:
 - Window controls
 - Project lifecycle
 - Asset/file dialogs
+- Project assets / library assets / uploads
 - Render export
 - TTS / STT
 - Settings

@@ -238,7 +238,7 @@ export function useProjectSession() {
     setIsProjectMenuOpen(false);
     setIsRendering(true);
     try {
-      const res = await pyApi.exportVideo(project.elements, {
+      const res = await pyApi.exportVideo(project, {
         targetDuration: duration,
         aspectRatio,
       });

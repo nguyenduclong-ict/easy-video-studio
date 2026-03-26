@@ -1,11 +1,15 @@
 import { memo } from "react";
 import { Minus, Square, X } from "lucide-react";
+import { cn } from "../../utils/cn";
 
 const WindowControls = memo(
   ({ transparent = false }: { transparent?: boolean }) => {
     return (
       <div
-        className={`flex items-center h-full shrink-0 ${transparent ? "" : "bg-slate-900/50 ml-2 rounded-lg overflow-hidden"} no-drag`}
+        className={cn(
+          "flex items-center h-full shrink-0 no-drag",
+          !transparent && "bg-slate-900/50 ml-2 rounded-lg overflow-hidden",
+        )}
       >
         <button
           onClick={() => {

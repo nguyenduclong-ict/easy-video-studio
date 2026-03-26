@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { cn } from "../../utils/cn";
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: "primary" | "secondary" | "ai" | "danger" | "ghost";
@@ -31,7 +32,12 @@ const Button = memo(
     };
     return (
       <button
-        className={`rounded-lg font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2 ${variants[variant]} ${sizes[size]} ${className}`}
+        className={cn(
+          "rounded-lg font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-2",
+          variants[variant],
+          sizes[size],
+          className,
+        )}
         {...props}
       >
         {children}

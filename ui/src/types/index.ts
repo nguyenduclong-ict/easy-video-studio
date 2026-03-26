@@ -1,8 +1,37 @@
-export type TrackKind = "visual" | "audio" | "caption" | "transition" | null;
+export type TrackKind = "visual" | "audio" | "caption" | null;
 
 export interface TimelineTrack {
   id: string;
   kind: TrackKind;
+}
+
+export interface ElementTransition {
+  type: string;
+  duration: number;
+}
+
+export interface ElementStyle {
+  position?: "center" | "top" | "bottom" | "left" | "right" | [number, number];
+  size?: [number, number] | number;
+  opacity?: number;
+  color?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  backgroundEnabled?: boolean;
+  backgroundColor?: string;
+  backgroundWrap?: boolean;
+  textEffect?: "full" | "word-by-word";
+  textAlign?: "left" | "center" | "right";
+}
+
+export interface ProjectAsset {
+  id: string;
+  kind: "image" | "video" | "audio";
+  name: string;
+  path: string;
+  createdAt?: string;
+  duration?: number;
+  sourceKey?: string;
 }
 
 export interface ProjectElement {
@@ -16,14 +45,17 @@ export interface ProjectElement {
   trimStart?: number;
   trimEnd?: number;
   originalDuration?: number;
+  assetId?: string;
   url?: string;
   text?: string;
   track?: string;
   volume?: number;
   transitionType?: string;
   transitionDuration?: number;
+  transitionStart?: ElementTransition | null;
+  transitionEnd?: ElementTransition | null;
   fx?: string;
-  style?: Record<string, string | number | [number, number]>;
+  style?: ElementStyle;
   audioConfig?: {
     fadeIn?: number;
     fadeOut?: number;
@@ -41,6 +73,7 @@ export interface Project {
   script?: string;
   aspectRatio?: string;
   elements: ProjectElement[];
+  assets?: ProjectAsset[];
   config?: Record<string, unknown> & {
     timelineTracks?: TimelineTrack[];
   };

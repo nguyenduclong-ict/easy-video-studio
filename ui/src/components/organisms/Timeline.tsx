@@ -5,7 +5,6 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
-  Wand,
 } from "lucide-react";
 import {
   TimelineClip,
@@ -20,6 +19,7 @@ import type {
   TrackKind,
 } from "../../types";
 import { PIXELS_PER_SECOND, TRACK_HEADER_WIDTH } from "../../constants";
+import type { SnapGuideState } from "../../hooks/appShared";
 
 interface SelectionBox {
   x1: number;
@@ -46,10 +46,12 @@ interface TimelineProps {
   duration: number;
   currentTime: number;
   selectedIds: string[];
+  canSplitSelected: boolean;
   selectionBox: SelectionBox | null;
   draftElement: ProjectElement | null;
   dragPreview: DragPreview | null;
   dragAvatar: DragAvatar | null;
+  snapGuide: SnapGuideState | null;
   tracksContainerRef: RefObject<HTMLDivElement | null>;
   playheadRef: RefObject<HTMLDivElement | null>;
   activeInteraction: string | null;
@@ -60,6 +62,8 @@ interface TimelineProps {
   onTrackDragLeave: (e: React.DragEvent, trackId: string) => void;
   onTrackDrop: (e: React.DragEvent, trackId: string) => void;
   onTrackContextMenu: (e: React.MouseEvent, trackId: string) => void;
+  onClipDragOver: (e: React.DragEvent, element: ProjectElement) => void;
+  onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
   onRemoveSelected: () => void;
   onSplitSelected: () => void;
 }
@@ -78,9 +82,6 @@ function trackMeta(kind: TrackKind) {
       Icon: MessageSquare,
     };
   }
-  if (kind === "transition") {
-    return { title: "Transition", colorClass: "bg-emerald-600", Icon: Wand };
-  }
   return { title: "Empty Track", colorClass: "bg-slate-700", Icon: Sparkles };
 }
 
@@ -95,10 +96,12 @@ const Timeline: React.FC<TimelineProps> = ({
   duration,
   currentTime,
   selectedIds,
+  canSplitSelected,
   selectionBox,
   draftElement,
   dragPreview,
   dragAvatar,
+  snapGuide,
   tracksContainerRef,
   playheadRef,
   activeInteraction,
@@ -109,6 +112,8 @@ const Timeline: React.FC<TimelineProps> = ({
   onTrackDragLeave,
   onTrackDrop,
   onTrackContextMenu,
+  onClipDragOver,
+  onClipDrop,
   onRemoveSelected,
   onSplitSelected,
 }) => {
@@ -143,6 +148,7 @@ const Timeline: React.FC<TimelineProps> = ({
     <div className="h-64 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
       <TimelineToolbar
         hasSelection={selectedIds.length > 0}
+        canSplitSelected={canSplitSelected}
         onSplitSelected={onSplitSelected}
         onRemoveSelected={onRemoveSelected}
       />
@@ -190,6 +196,16 @@ const Timeline: React.FC<TimelineProps> = ({
                 top: Math.min(selectionBox.y1, selectionBox.y2),
                 width: Math.abs(selectionBox.x2 - selectionBox.x1),
                 height: Math.abs(selectionBox.y2 - selectionBox.y1),
+              }}
+            />
+          ) : null}
+
+          {snapGuide?.active ? (
+            <div
+              className="absolute top-0 bottom-0 w-[1px] bg-cyan-300/90 z-[90] pointer-events-none shadow-[0_0_12px_rgba(103,232,249,0.55)]"
+              style={{
+                left: "0px",
+                transform: `translateX(${TRACK_HEADER_WIDTH + snapGuide.time * PIXELS_PER_SECOND}px)`,
               }}
             />
           ) : null}
@@ -282,6 +298,9 @@ const Timeline: React.FC<TimelineProps> = ({
                         isDraggingGhost={isDraggingGhost}
                         isMuted={isMuted}
                         activeInteraction={activeInteraction}
+                        hasEffect={Boolean(item.fx && item.fx !== "none")}
+                        hasTransitionStart={Boolean(item.transitionStart)}
+                        hasTransitionEnd={Boolean(item.transitionEnd)}
                         onMoveStart={(e) =>
                           onInteractionStart(e, item.id, "move")
                         }
@@ -291,6 +310,8 @@ const Timeline: React.FC<TimelineProps> = ({
                         onResizeEnd={(e) =>
                           onInteractionStart(e, item.id, "resize-end")
                         }
+                        onDragOver={(e) => onClipDragOver(e, item)}
+                        onDrop={(e) => onClipDrop(e, item)}
                       />
                     );
                   })}

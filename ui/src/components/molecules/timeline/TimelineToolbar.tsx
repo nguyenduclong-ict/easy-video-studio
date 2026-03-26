@@ -3,18 +3,26 @@ import { IconButton } from "../../atoms";
 
 interface TimelineToolbarProps {
   hasSelection: boolean;
+  canSplitSelected: boolean;
   onSplitSelected: () => void;
   onRemoveSelected: () => void;
 }
 
 const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
   hasSelection,
+  canSplitSelected,
   onSplitSelected,
   onRemoveSelected,
 }) => (
   <div className="h-8 border-b border-slate-800 bg-slate-900 flex items-center justify-between px-3 py-1 shrink-0">
     <div className="flex items-center gap-4">
-      <IconButton icon={Scissors} title="Cắt clip" onClick={onSplitSelected} />
+      {canSplitSelected ? (
+        <IconButton
+          icon={Scissors}
+          title="Cắt clip"
+          onClick={onSplitSelected}
+        />
+      ) : null}
       {hasSelection ? (
         <IconButton
           icon={Trash2}

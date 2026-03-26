@@ -15,6 +15,8 @@ export interface AiGenConfig {
   targetDuration: number;
 }
 
+export type AiFeature = "extract" | "caption" | "image" | "audio" | "voice";
+
 export interface DragPreviewState {
   trackId: string;
   start: number;
@@ -25,6 +27,17 @@ export interface DragPreviewState {
 export interface DragAvatarState {
   x: number;
   y: number;
+}
+
+export interface SnapGuideState {
+  time: number;
+  active: boolean;
+}
+
+export interface SnapComputationResult {
+  snappedTime: number;
+  snapped: boolean;
+  guideTime: number | null;
 }
 
 export interface TrackContextMenuState {
