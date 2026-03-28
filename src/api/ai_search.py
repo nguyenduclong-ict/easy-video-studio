@@ -81,6 +81,7 @@ def _build_image_summary_prompt(
     desired_image_count_min: int | None = None,
     desired_image_count_max: int | None = None,
     output_language: str | None = None,
+    additional_description: str | None = None,
 ) -> tuple[str, str]:
     schema_text = _schema_to_prompt_json(IMAGE_SUMMARY_SCHEMA)
     system_prompt = (
@@ -123,11 +124,20 @@ def _build_image_summary_prompt(
         )
     if isinstance(output_language, str) and output_language.strip():
         user_prompt += f"\n\nOptional output language preference: write each image description in {output_language.strip()}."
+    if isinstance(additional_description, str) and additional_description.strip():
+        user_prompt += (
+            "\n\nAdditional user visual direction: "
+            f"{additional_description.strip()}\n"
+            "Use this as a soft preference to enrich each image brief when it fits the script. "
+            "Do not ignore the script, and do not force unrelated details into every scene."
+        )
     return system_prompt, user_prompt
 
 
 def _build_caption_rewrite_prompt(
-    script_text: str, caption_srt: str
+    script_text: str,
+    caption_srt: str,
+    additional_prompt: str | None = None,
 ) -> tuple[str, str]:
     schema_text = _schema_to_prompt_json(CAPTION_REWRITE_SCHEMA)
     system_prompt = (
@@ -149,6 +159,13 @@ def _build_caption_rewrite_prompt(
         "Return short, readable subtitle items with only the fields required by the schema. "
         "Return JSON only, with no markdown or explanation."
     )
+    if isinstance(additional_prompt, str) and additional_prompt.strip():
+        user_prompt += (
+            "\n\nAdditional user rewrite direction: "
+            f"{additional_prompt.strip()}\n"
+            "Use this as a soft preference when rewriting captions. "
+            "Do not contradict the trusted script, and do not add new ideas that are not present in the script."
+        )
     return system_prompt, user_prompt
 
 
@@ -222,6 +239,7 @@ def summarize_images(
     desired_image_count_min: int | None = None,
     desired_image_count_max: int | None = None,
     output_language: str | None = None,
+    additional_description: str | None = None,
 ) -> dict[str, Any]:
     if not prompt_text.strip():
         return {"success": False, "error": "Prompt is empty"}
@@ -233,6 +251,7 @@ def summarize_images(
         desired_image_count_min,
         desired_image_count_max,
         output_language,
+        additional_description,
     )
     result = summary_provider.generate_json(
         provider_config=summary_provider_config,
@@ -325,14 +344,20 @@ def cleanup_temp_dirs(temp_dirs: list[str] | set[str]) -> None:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
 
-def rewrite_captions(script_text: str, caption_srt: str) -> dict[str, Any]:
+def rewrite_captions(
+    script_text: str,
+    caption_srt: str,
+    additional_prompt: str | None = None,
+) -> dict[str, Any]:
     if not script_text.strip():
         return {"success": False, "error": "Script is empty"}
     if not caption_srt.strip():
         return {"success": False, "error": "Caption SRT is empty"}
     provider_config = resolve_feature_provider("captionRewrite")
     provider = create_provider(provider_config["type"])
-    system_prompt, user_prompt = _build_caption_rewrite_prompt(script_text, caption_srt)
+    system_prompt, user_prompt = _build_caption_rewrite_prompt(
+        script_text, caption_srt, additional_prompt
+    )
     result = provider.generate_json(
         provider_config=provider_config,
         system_prompt=system_prompt,

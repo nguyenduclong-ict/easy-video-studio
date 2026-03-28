@@ -4,6 +4,7 @@ import type {
   AiGenConfig,
   AudioGenParams,
   CaptionParams,
+  ExportDefaults,
   UiLanguage,
 } from "../hooks/aiStudio/appShared";
 
@@ -15,6 +16,7 @@ interface SettingsStoreState {
     sidebarWidth: number;
     inspectorWidth: number;
   } | null;
+  exportDefaults: ExportDefaults | null;
   featureConfig: FeatureConfig | null;
   handleAddProvider: (() => void) | null;
   handleSaveSettings: (() => Promise<void>) | null;
@@ -30,6 +32,9 @@ interface SettingsStoreState {
       sidebarWidth: number;
       inspectorWidth: number;
     }>
+  > | null;
+  setExportDefaults: React.Dispatch<
+    React.SetStateAction<ExportDefaults>
   > | null;
   setFeatureConfig: React.Dispatch<React.SetStateAction<FeatureConfig>> | null;
   setIsSettingsModalOpen: ((value: boolean) => void) | null;
@@ -54,6 +59,7 @@ export const useSettingsStore = create<SettingsStoreState>((set) => ({
   audioGenParams: null,
   captionParams: null,
   editorLayout: null,
+  exportDefaults: null,
   featureConfig: null,
   handleAddProvider: null,
   handleSaveSettings: null,
@@ -63,6 +69,7 @@ export const useSettingsStore = create<SettingsStoreState>((set) => ({
   setAudioGenParams: null,
   setCaptionParams: null,
   setEditorLayout: null,
+  setExportDefaults: null,
   setFeatureConfig: null,
   setIsSettingsModalOpen: null,
   setProviders: null,

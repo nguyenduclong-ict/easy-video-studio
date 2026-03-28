@@ -20,6 +20,10 @@ import { useAssetInspectorStore } from "../../stores/assetInspectorStore";
 import { useLibraryStore } from "../../stores/libraryStore";
 import { useProjectSessionStore } from "../../stores/projectSessionStore";
 import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
+import {
+  CAPTION_FONT_OPTIONS,
+  normalizeCaptionFontFamily,
+} from "../../utils/captionFonts";
 
 const MIN_TRIM_WINDOW = 0.2;
 
@@ -178,14 +182,15 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     { label: t("Center"), value: "center" },
     { label: t("Right"), value: "right" },
   ];
-  const fontFamilyOptions = [
-    { label: "Arial", value: "Arial" },
-    { label: "Verdana", value: "Verdana" },
-    { label: "Tahoma", value: "Tahoma" },
-    { label: "Times New Roman", value: "Times New Roman" },
-    { label: "Georgia", value: "Georgia" },
-    { label: "Courier New", value: "Courier New" },
+  const fontStyleOptions = [
+    { label: t("Normal"), value: "normal" },
+    { label: t("Italic"), value: "italic" },
   ];
+  const fontWeightOptions = [
+    { label: t("Regular"), value: "400" },
+    { label: t("Bold"), value: "700" },
+  ];
+  const fontFamilyOptions = CAPTION_FONT_OPTIONS;
   const backgroundModeOptions = [
     { label: t("Box"), value: "box" },
     { label: t("Per-line"), value: "per-line" },
@@ -244,8 +249,8 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   );
   const sharedCaptionFontFamily = getSharedValue(
     selectedElements,
-    (element) => element.style?.fontFamily ?? "Arial",
-    "Arial",
+    (element) => normalizeCaptionFontFamily(element.style?.fontFamily),
+    "Noto Sans",
   );
   const sharedCaptionBackgroundEnabled = getSharedValue(
     selectedElements,
@@ -331,6 +336,16 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedElements,
     (element) => element.style?.shadowOffsetY ?? 0,
     0,
+  );
+  const sharedCaptionFontStyle = getSharedValue(
+    selectedElements,
+    (element) => element.style?.fontStyle ?? "normal",
+    "normal",
+  );
+  const sharedCaptionFontWeight = getSharedValue(
+    selectedElements,
+    (element) => element.style?.fontWeight ?? 400,
+    400,
   );
 
   const selectedLibraryAsset =
@@ -653,9 +668,10 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
             {areSelectedSameType ? (
               <div className="space-y-4">
-                {selectedElements[0]?.type === "audio" ? (
+                {selectedElements[0]?.type === "audio" ||
+                selectedElements[0]?.type === "video" ? (
                   <VolumeControl
-                    value={selectedElements[0]?.volume ?? 0}
+                    value={selectedElements[0]?.volume ?? 100}
                     muted={isMuted}
                     onToggleMute={() =>
                       onBulkUpdate({ config: { mute: !isMuted } })
@@ -666,11 +682,11 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
                 {selectedElements[0]?.type === "caption" ? (
                   <div className="space-y-4">
-                    <div className="space-y-1 w-full relative">
-                      <label className="text-[8px] font-bold text-slate-500 ml-1 tracking-widest">
-                        {t("Content")}
-                      </label>
-                      {selectedIds.length === 1 ? (
+                    {selectedIds.length === 1 ? (
+                      <div className="space-y-1 w-full relative">
+                        <label className="text-[8px] font-bold text-slate-500 ml-1 tracking-widest">
+                          {t("Content")}
+                        </label>
                         <textarea
                           className="scrollbar min-h-2 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] font-mono leading-relaxed text-slate-200 outline-none focus:border-purple-500/30"
                           value={captionTextDraft}
@@ -679,251 +695,306 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                             handleCaptionTextChange(e.target.value)
                           }
                         />
-                      ) : null}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <Select
-                        label={t("Background")}
-                        value={
-                          sharedCaptionBackgroundEnabled ? "true" : "false"
-                        }
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundEnabled: e.target.value === "true",
-                          })
-                        }
-                        options={booleanOptions}
-                      />
-                      <Select
-                        label={t("Background mode")}
-                        value={sharedCaptionBackgroundMode}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundMode: e.target.value as
-                              | "box"
-                              | "per-line",
-                          })
-                        }
-                        options={backgroundModeOptions}
-                      />
-                      <Input
-                        label={t("Padding X")}
-                        type="number"
-                        min="0"
-                        max="80"
-                        value={sharedCaptionBackgroundPaddingX}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundPaddingX: parseInt(
-                              e.target.value || "12",
-                              10,
-                            ),
-                          })
-                        }
-                      />
-                      <Input
-                        label={t("Padding Y")}
-                        type="number"
-                        min="0"
-                        max="80"
-                        value={sharedCaptionBackgroundPaddingY}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundPaddingY: parseInt(
-                              e.target.value || "6",
-                              10,
-                            ),
-                          })
-                        }
-                      />
-                      <Input
-                        label={t("Radius")}
-                        type="number"
-                        min="0"
-                        max="80"
-                        value={sharedCaptionBackgroundRadius}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundRadius: parseInt(
-                              e.target.value || "10",
-                              10,
-                            ),
-                          })
-                        }
-                      />
-                      <Select
-                        label={t("Wrap text")}
-                        value={sharedCaptionBackgroundWrap ? "true" : "false"}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            backgroundWrap: e.target.value === "true",
-                          })
-                        }
-                        options={booleanOptions}
-                      />
-                      <ColorPickerField
-                        label={t("Text color")}
-                        value={sharedCaptionColor}
-                        onChange={(value) =>
-                          updateCaptionStyle({ color: value })
-                        }
-                      />
-                      <ColorPickerField
-                        label={t("Background color")}
-                        value={sharedCaptionBackgroundColor}
-                        onChange={(value) =>
-                          updateCaptionStyle({
-                            backgroundColor: value,
-                          })
-                        }
-                      />
-                      <Input
-                        label={t("Font size")}
-                        type="number"
-                        min="8"
-                        max="200"
-                        value={sharedCaptionFontSize}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            fontSize: parseInt(e.target.value || "16", 10),
-                          })
-                        }
-                      />
-                      <Select
-                        label={t("Font family")}
-                        value={sharedCaptionFontFamily}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            fontFamily: e.target.value,
-                          })
-                        }
-                        options={fontFamilyOptions}
-                      />
-                      <Select
-                        label={t("Text Effect")}
-                        value={sharedCaptionTextEffect}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            textEffect: e.target.value as
-                              | "full"
-                              | "word-by-word",
-                          })
-                        }
-                        options={textEffectOptions}
-                      />
-                      <Select
-                        label={t("Text align")}
-                        value={sharedCaptionTextAlign}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            textAlign: e.target.value as
-                              | "left"
-                              | "center"
-                              | "right",
-                          })
-                        }
-                        options={textAlignOptions}
-                      />
-                      <Select
-                        label={t("Stroke")}
-                        value={sharedCaptionStrokeEnabled ? "true" : "false"}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            strokeEnabled: e.target.value === "true",
-                          })
-                        }
-                        options={booleanOptions}
-                      />
-                      {sharedCaptionStrokeEnabled ? (
-                        <>
-                          <ColorPickerField
-                            label={t("Stroke color")}
-                            value={sharedCaptionStrokeColor}
-                            onChange={(value) =>
-                              updateCaptionStyle({ strokeColor: value })
-                            }
-                          />
-                          <Input
-                            label={t("Stroke width")}
-                            type="number"
-                            min="0"
-                            max="20"
-                            value={sharedCaptionStrokeWidth}
-                            onChange={(e) =>
-                              updateCaptionStyle({
-                                strokeWidth: parseInt(
-                                  e.target.value || "2",
-                                  10,
-                                ),
-                              })
-                            }
-                          />
-                        </>
-                      ) : null}
-                      <Select
-                        label={t("Glow/Shadow")}
-                        value={sharedCaptionShadowEnabled ? "true" : "false"}
-                        onChange={(e) =>
-                          updateCaptionStyle({
-                            shadowEnabled: e.target.value === "true",
-                          })
-                        }
-                        options={booleanOptions}
-                      />
-                      {sharedCaptionShadowEnabled ? (
-                        <>
-                          <ColorPickerField
-                            label={t("Shadow color")}
-                            value={sharedCaptionShadowColor}
-                            onChange={(value) =>
-                              updateCaptionStyle({ shadowColor: value })
-                            }
-                          />
-                          <Input
-                            label={t("Shadow blur")}
-                            type="number"
-                            min="0"
-                            max="40"
-                            value={sharedCaptionShadowBlur}
-                            onChange={(e) =>
-                              updateCaptionStyle({
-                                shadowBlur: parseInt(e.target.value || "8", 10),
-                              })
-                            }
-                          />
-                          <Input
-                            label={t("Shadow offset X")}
-                            type="number"
-                            min="-40"
-                            max="40"
-                            value={sharedCaptionShadowOffsetX}
-                            onChange={(e) =>
-                              updateCaptionStyle({
-                                shadowOffsetX: parseInt(
-                                  e.target.value || "0",
-                                  10,
-                                ),
-                              })
-                            }
-                          />
-                          <Input
-                            label={t("Shadow offset Y")}
-                            type="number"
-                            min="-40"
-                            max="40"
-                            value={sharedCaptionShadowOffsetY}
-                            onChange={(e) =>
-                              updateCaptionStyle({
-                                shadowOffsetY: parseInt(
-                                  e.target.value || "0",
-                                  10,
-                                ),
-                              })
-                            }
-                          />
-                        </>
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
+
+                    <PropertySection>
+                      <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                        {t("Typography")}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Input
+                          label={t("Font size")}
+                          type="number"
+                          min="8"
+                          max="200"
+                          value={sharedCaptionFontSize}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              fontSize: parseInt(e.target.value || "16", 10),
+                            })
+                          }
+                        />
+                        <Select
+                          label={t("Font family")}
+                          value={sharedCaptionFontFamily}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              fontFamily: normalizeCaptionFontFamily(
+                                e.target.value,
+                              ),
+                            })
+                          }
+                          options={fontFamilyOptions}
+                        />
+                        <Select
+                          label={t("Weight")}
+                          value={String(sharedCaptionFontWeight)}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              fontWeight: parseInt(e.target.value || "400", 10),
+                            })
+                          }
+                          options={fontWeightOptions}
+                        />
+                        <Select
+                          label={t("Style")}
+                          value={sharedCaptionFontStyle}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              fontStyle: e.target.value as "normal" | "italic",
+                            })
+                          }
+                          options={fontStyleOptions}
+                        />
+                        <ColorPickerField
+                          label={t("Text color")}
+                          value={sharedCaptionColor}
+                          onChange={(value) =>
+                            updateCaptionStyle({ color: value })
+                          }
+                        />
+                        <Select
+                          label={t("Text align")}
+                          value={sharedCaptionTextAlign}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              textAlign: e.target.value as
+                                | "left"
+                                | "center"
+                                | "right",
+                            })
+                          }
+                          options={textAlignOptions}
+                        />
+                        <Select
+                          label={t("Text Effect")}
+                          value={sharedCaptionTextEffect}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              textEffect: e.target.value as
+                                | "full"
+                                | "word-by-word",
+                            })
+                          }
+                          options={textEffectOptions}
+                        />
+                        <Select
+                          label={t("Wrap text")}
+                          value={sharedCaptionBackgroundWrap ? "true" : "false"}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundWrap: e.target.value === "true",
+                            })
+                          }
+                          options={booleanOptions}
+                        />
+                      </div>
+                    </PropertySection>
+
+                    <PropertySection>
+                      <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                        {t("Background")}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          label={t("Background")}
+                          value={
+                            sharedCaptionBackgroundEnabled ? "true" : "false"
+                          }
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundEnabled: e.target.value === "true",
+                            })
+                          }
+                          options={booleanOptions}
+                        />
+                        <Select
+                          label={t("Background mode")}
+                          value={sharedCaptionBackgroundMode}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundMode: e.target.value as
+                                | "box"
+                                | "per-line",
+                            })
+                          }
+                          options={backgroundModeOptions}
+                        />
+                        <ColorPickerField
+                          label={t("Background color")}
+                          value={sharedCaptionBackgroundColor}
+                          onChange={(value) =>
+                            updateCaptionStyle({
+                              backgroundColor: value,
+                            })
+                          }
+                        />
+                        <Input
+                          label={t("Radius")}
+                          type="number"
+                          min="0"
+                          max="80"
+                          value={sharedCaptionBackgroundRadius}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundRadius: parseInt(
+                                e.target.value || "10",
+                                10,
+                              ),
+                            })
+                          }
+                        />
+                        <Input
+                          label={t("Padding X")}
+                          type="number"
+                          min="0"
+                          max="80"
+                          value={sharedCaptionBackgroundPaddingX}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundPaddingX: parseInt(
+                                e.target.value || "12",
+                                10,
+                              ),
+                            })
+                          }
+                        />
+                        <Input
+                          label={t("Padding Y")}
+                          type="number"
+                          min="0"
+                          max="80"
+                          value={sharedCaptionBackgroundPaddingY}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              backgroundPaddingY: parseInt(
+                                e.target.value || "6",
+                                10,
+                              ),
+                            })
+                          }
+                        />
+                      </div>
+                    </PropertySection>
+
+                    <PropertySection>
+                      <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                        {t("Stroke")}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          label={t("Stroke")}
+                          value={sharedCaptionStrokeEnabled ? "true" : "false"}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              strokeEnabled: e.target.value === "true",
+                            })
+                          }
+                          options={booleanOptions}
+                        />
+                        {sharedCaptionStrokeEnabled ? (
+                          <>
+                            <ColorPickerField
+                              label={t("Stroke color")}
+                              value={sharedCaptionStrokeColor}
+                              onChange={(value) =>
+                                updateCaptionStyle({ strokeColor: value })
+                              }
+                            />
+                            <Input
+                              label={t("Stroke width")}
+                              type="number"
+                              min="0"
+                              max="20"
+                              value={sharedCaptionStrokeWidth}
+                              onChange={(e) =>
+                                updateCaptionStyle({
+                                  strokeWidth: parseInt(
+                                    e.target.value || "2",
+                                    10,
+                                  ),
+                                })
+                              }
+                            />
+                          </>
+                        ) : null}
+                      </div>
+                    </PropertySection>
+
+                    <PropertySection>
+                      <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                        {t("Shadow")}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          label={t("Glow/Shadow")}
+                          value={sharedCaptionShadowEnabled ? "true" : "false"}
+                          onChange={(e) =>
+                            updateCaptionStyle({
+                              shadowEnabled: e.target.value === "true",
+                            })
+                          }
+                          options={booleanOptions}
+                        />
+                        {sharedCaptionShadowEnabled ? (
+                          <>
+                            <ColorPickerField
+                              label={t("Shadow color")}
+                              value={sharedCaptionShadowColor}
+                              onChange={(value) =>
+                                updateCaptionStyle({ shadowColor: value })
+                              }
+                            />
+                            <Input
+                              label={t("Shadow blur")}
+                              type="number"
+                              min="0"
+                              max="40"
+                              value={sharedCaptionShadowBlur}
+                              onChange={(e) =>
+                                updateCaptionStyle({
+                                  shadowBlur: parseInt(
+                                    e.target.value || "8",
+                                    10,
+                                  ),
+                                })
+                              }
+                            />
+                            <Input
+                              label={t("Shadow offset X")}
+                              type="number"
+                              min="-40"
+                              max="40"
+                              value={sharedCaptionShadowOffsetX}
+                              onChange={(e) =>
+                                updateCaptionStyle({
+                                  shadowOffsetX: parseInt(
+                                    e.target.value || "0",
+                                    10,
+                                  ),
+                                })
+                              }
+                            />
+                            <Input
+                              label={t("Shadow offset Y")}
+                              type="number"
+                              min="-40"
+                              max="40"
+                              value={sharedCaptionShadowOffsetY}
+                              onChange={(e) =>
+                                updateCaptionStyle({
+                                  shadowOffsetY: parseInt(
+                                    e.target.value || "0",
+                                    10,
+                                  ),
+                                })
+                              }
+                            />
+                          </>
+                        ) : null}
+                      </div>
+                    </PropertySection>
 
                     <div className="grid grid-cols-2 gap-2">
                       <Button

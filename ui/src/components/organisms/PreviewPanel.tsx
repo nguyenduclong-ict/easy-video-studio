@@ -53,7 +53,11 @@ function getCaptionPosition(position: ElementStyle["position"]) {
   }
 }
 
-function getCaptionText(
+function getCaptionText(text: string) {
+  return text;
+}
+
+function getCaptionVisibleWordCount(
   text: string,
   currentTime: number,
   start: number,
@@ -61,18 +65,17 @@ function getCaptionText(
   effect: string | undefined,
 ) {
   if (effect !== "word-by-word") {
-    return text;
+    return null;
   }
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length <= 1) {
-    return text;
+    return null;
   }
   const progress = (currentTime - start) / Math.max(end - start, 0.001);
-  const visibleCount = Math.max(
+  return Math.max(
     1,
     Math.min(words.length, Math.ceil(progress * words.length)),
   );
-  return words.slice(0, visibleCount).join(" ");
 }
 
 function getEffectStyle(effect: string | undefined) {
@@ -330,14 +333,17 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
       : activeCaptionStyle?.layout;
   const hasRenderableCaptionLayout = hasCompleteLayout(effectiveCaptionLayout);
   const captionText = activeCaption
-    ? getCaptionText(
+    ? getCaptionText(activeCaption.text ?? "")
+    : "";
+  const captionVisibleWordCount = activeCaption
+    ? getCaptionVisibleWordCount(
         activeCaption.text ?? "",
         previewTime,
         activeCaption.start,
         activeCaption.end,
         activeCaptionStyle?.textEffect,
       )
-    : "";
+    : null;
   const captionPosition = getCaptionPosition(activeCaptionStyle?.position);
 
   const activeVisual = activeVideo ?? activeImage;
@@ -550,6 +556,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
                   positionStyle={captionPosition}
                   style={activeCaptionStyle}
                   text={captionText}
+                  visibleWordCount={captionVisibleWordCount}
                 />
               ) : null}
             </div>

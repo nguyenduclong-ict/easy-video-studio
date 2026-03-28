@@ -59,6 +59,8 @@ export function usePlaybackController({
         const mediaSrc = media.currentSrc || media.getAttribute("src") || "";
         const isElementMuted = Boolean(el.config?.mute);
         media.muted = isPreviewMuted || isElementMuted;
+        // HTMLMediaElement is capped at 1.0, so preview playback cannot amplify
+        // past 100% without a Web Audio gain stage. We still persist/export >100%.
         media.volume = isElementMuted
           ? 0
           : Math.max(0, Math.min((el.volume ?? 100) / 100, 1));

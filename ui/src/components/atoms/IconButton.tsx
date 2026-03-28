@@ -15,9 +15,12 @@ const IconButton = memo(
     title = "",
     active = false,
     variant = "default",
+    disabled = false,
+    ...buttonProps
   }: IconButtonProps) => {
-    const styles =
-      variant === "danger"
+    const styles = disabled
+      ? "cursor-not-allowed text-slate-700 opacity-50"
+      : variant === "danger"
         ? "text-red-500 hover:bg-red-500/10"
         : active
           ? "bg-pink-500/20 text-pink-500"
@@ -26,7 +29,9 @@ const IconButton = memo(
       <button
         onClick={onClick}
         title={title}
+        disabled={disabled}
         className={`p-1.5 rounded-md transition-all ${styles} ${className}`}
+        {...buttonProps}
       >
         {Icon && <Icon size={14} />}
       </button>

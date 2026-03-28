@@ -30,6 +30,8 @@ class StyleConfig(BaseModel):
     color: Optional[str] = None
     fontSize: Optional[int] = None
     fontFamily: Optional[str] = None
+    fontStyle: Optional[Literal["normal", "italic"]] = None
+    fontWeight: Optional[int] = None
     shadowBlur: Optional[int] = None
     shadowColor: Optional[str] = None
     shadowEnabled: Optional[bool] = None

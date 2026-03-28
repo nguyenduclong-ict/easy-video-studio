@@ -471,6 +471,9 @@ export default function PreviewEditorLayer({
       }
 
       if (dragState.mode === "drag-visual") {
+        if (!dragState.moved) {
+          return;
+        }
         const nextX = dragState.initialLayout.xPct + dxPct;
         const nextY = dragState.initialLayout.yPct + dyPct;
         const snappedX = snapAxis(
@@ -729,7 +732,7 @@ export default function PreviewEditorLayer({
           : initialLayout.widthPct / Math.max(initialLayout.heightPct, 0.0001),
       moved: false,
     };
-    if (mode !== "drag-caption") {
+    if (mode === "resize-caption" || mode === "resize-visual") {
       setDraftLayout({
         elementId: element.id,
         layout: initialLayout,

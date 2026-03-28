@@ -24,6 +24,7 @@ import type {
   AICaptionRewriteItem,
   AIImageGenerationItem,
   AISuggestion,
+  TtsVoiceOption,
 } from "../../types";
 import type { AiFeature } from "../../hooks/aiStudio/appShared";
 import { useI18n } from "../../i18n";
@@ -52,6 +53,14 @@ interface AIStudioModalProps {
   setCaptionParams: React.Dispatch<
     React.SetStateAction<{ language: string; model: string }>
   >;
+  captionRewriteConfig: {
+    additionalPrompt: string;
+  };
+  setCaptionRewriteConfig: React.Dispatch<
+    React.SetStateAction<{
+      additionalPrompt: string;
+    }>
+  >;
   aiGenConfig: {
     targetDuration: number;
     desiredImageCountEnabled: boolean;
@@ -59,6 +68,7 @@ interface AIStudioModalProps {
     desiredImageCountMax: number;
     imageParallelism: number;
     outputLanguage: string;
+    additionalDescription: string;
   };
   setAiGenConfig: React.Dispatch<
     React.SetStateAction<{
@@ -68,6 +78,7 @@ interface AIStudioModalProps {
       desiredImageCountMax: number;
       imageParallelism: number;
       outputLanguage: string;
+      additionalDescription: string;
     }>
   >;
   onAITask: (task: AiFeature) => void;
@@ -132,6 +143,23 @@ const sttModelOptions = [
   { label: "large", value: "large" },
 ];
 
+const fallbackVoiceOptions: TtsVoiceOption[] = [
+  {
+    shortName: "vi-VN-HoaiMyNeural",
+    displayName: "vi-VN-HoaiMyNeural",
+    friendlyName: "Hoai My",
+    gender: "Female",
+    locale: "vi-VN",
+  },
+  {
+    shortName: "vi-VN-NamMinhNeural",
+    displayName: "vi-VN-NamMinhNeural",
+    friendlyName: "Nam Minh",
+    gender: "Male",
+    locale: "vi-VN",
+  },
+];
+
 const AIStudioModal: React.FC<AIStudioModalProps> = ({
   activeFeature,
   onRequestClose,
@@ -140,6 +168,8 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   setAudioGenParams,
   captionParams,
   setCaptionParams,
+  captionRewriteConfig,
+  setCaptionRewriteConfig,
   aiGenConfig,
   setAiGenConfig,
   onAITask,
@@ -196,6 +226,12 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   } | null>(null);
   const [previewSuggestion, setPreviewSuggestion] =
     useState<AISuggestion | null>(null);
+  const [ttsVoiceOptions, setTtsVoiceOptions] =
+    useState<TtsVoiceOption[]>(fallbackVoiceOptions);
+  const [isLoadingTtsVoices, setIsLoadingTtsVoices] = useState(false);
+  const [ttsVoiceLoadError, setTtsVoiceLoadError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -212,6 +248,43 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (activeFeature !== "voice") {
+      return;
+    }
+    let cancelled = false;
+    const loadVoices = async () => {
+      setIsLoadingTtsVoices(true);
+      setTtsVoiceLoadError(null);
+      const result = await pyApi.getTtsVoices();
+      if (cancelled) {
+        return;
+      }
+      if (
+        result.success &&
+        Array.isArray(result.data) &&
+        result.data.length > 0
+      ) {
+        setTtsVoiceOptions(result.data);
+        return;
+      }
+      setTtsVoiceOptions(fallbackVoiceOptions);
+      setTtsVoiceLoadError(
+        result.error ?? t("Unable to load Edge TTS voices."),
+      );
+    };
+
+    void loadVoices().finally(() => {
+      if (!cancelled) {
+        setIsLoadingTtsVoices(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFeature, t]);
 
   const featureMeta: Record<
     AiFeature,
@@ -279,6 +352,27 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   const acceptedCaptionRewriteItems = captionRewriteItems.filter(
     (item) => item.status === "accepted",
   );
+  const voiceOptions = ttsVoiceOptions.map((voice) => {
+    const parts = [
+      voice.friendlyName || voice.shortName,
+      voice.locale,
+      voice.gender,
+    ].filter(Boolean);
+    return {
+      label: parts.join(" · "),
+      value: voice.shortName,
+    };
+  });
+
+  if (
+    audioGenParams.voice &&
+    !voiceOptions.some((option) => option.value === audioGenParams.voice)
+  ) {
+    voiceOptions.unshift({
+      label: audioGenParams.voice,
+      value: audioGenParams.voice,
+    });
+  }
 
   if (!feature || !meta) {
     return null;
@@ -499,7 +593,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   const renderCaptionRewriteReview = () => (
     <div className="space-y-3 text-white">
       <ReviewToolbar
-        reviewTask="image"
+        reviewTask="caption"
         onAcceptAll={onAcceptAllCaptionRewriteItems}
         onRejectAll={onRejectAllCaptionRewriteItems}
       />
@@ -516,7 +610,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             }`}
           >
             <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 flex-1 space-y-1 pr-2">
                 <div className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500">
                   {item.start.toFixed(2)}s {"->"} {item.end.toFixed(2)}s
                 </div>
@@ -524,10 +618,11 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   {item.text}
                 </div>
               </div>
-              <div className="flex gap-1">
+              <div className="flex shrink-0 items-start gap-2">
                 <Button
                   variant={item.status === "accepted" ? "primary" : "secondary"}
                   size="sm"
+                  className="min-w-[108px] whitespace-nowrap"
                   onClick={() =>
                     onCaptionRewriteStatusChange(item.id, "accepted")
                   }
@@ -537,6 +632,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 <Button
                   variant={item.status === "rejected" ? "danger" : "secondary"}
                   size="sm"
+                  className="min-w-[96px] whitespace-nowrap"
                   onClick={() =>
                     onCaptionRewriteStatusChange(item.id, "rejected")
                   }
@@ -844,6 +940,26 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 { label: "Chinese", value: "Chinese" },
               ]}
             />
+            <div className="space-y-1">
+              <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
+                {t("Additional image direction")}
+              </label>
+              <textarea
+                value={aiGenConfig.additionalDescription}
+                spellCheck={false}
+                onChange={(e) =>
+                  setAiGenConfig((prev) => ({
+                    ...prev,
+                    additionalDescription: e.target.value,
+                  }))
+                }
+                disabled={isImageGenerating || isCancellingImage}
+                placeholder={t(
+                  "Example: cinematic lighting, realistic faces, warm color palette, ancient temple atmosphere...",
+                )}
+                className="scrollbar min-h-20 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] font-mono leading-relaxed text-slate-200 outline-none focus:border-purple-500/30"
+              />
+            </div>
             {aiGenConfig.targetDuration < 0 ? (
               <Input
                 label={t("Target duration (s)")}
@@ -901,13 +1017,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   }))
                 }
                 disabled={isVoiceGenerating}
-                options={[
-                  {
-                    label: t("Hoai My (Female)"),
-                    value: "vi-VN-HoaiMyNeural",
-                  },
-                  { label: "Nam Minh (Nam)", value: "vi-VN-NamMinhNeural" },
-                ]}
+                options={voiceOptions}
               />
               <Select
                 label={t("Speech rate")}
@@ -960,6 +1070,16 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 </div>
               </div>
             ) : null}
+            {isLoadingTtsVoices ? (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-[10px] text-slate-300">
+                {t("Loading Edge TTS voices...")}
+              </div>
+            ) : null}
+            {ttsVoiceLoadError ? (
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
+                {ttsVoiceLoadError}
+              </div>
+            ) : null}
           </PromptSection>
         ) : null}
 
@@ -1004,6 +1124,26 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 disabled={isCaptionRewriteRunning}
                 onChange={(e) => setCaptionRewriteScriptDraft(e.target.value)}
                 className="scrollbar min-h-28 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] leading-relaxed text-slate-200 outline-none focus:border-cyan-500/30"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
+                {t("Additional rewrite direction")}
+              </label>
+              <textarea
+                value={captionRewriteConfig.additionalPrompt}
+                spellCheck={false}
+                disabled={isCaptionRewriteRunning}
+                onChange={(e) =>
+                  setCaptionRewriteConfig((prev) => ({
+                    ...prev,
+                    additionalPrompt: e.target.value,
+                  }))
+                }
+                placeholder={t(
+                  "Example: make captions shorter, keep a conversational tone, prioritize punchy phrasing, preserve key emotional beats...",
+                )}
+                className="scrollbar min-h-20 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] leading-relaxed text-slate-200 outline-none focus:border-cyan-500/30"
               />
             </div>
             <div className="space-y-1">

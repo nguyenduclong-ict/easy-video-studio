@@ -13,6 +13,7 @@ import type {
   Project,
   ProjectAsset,
   ProjectElement,
+  ProjectUpdateOptions,
   TimelineTrack,
   TrackKind,
 } from "../types";
@@ -34,7 +35,10 @@ import { useTimelineEditorStore } from "../stores/timelineEditorStore";
 
 interface UseTimelineDndOptions {
   activeLibraryDragPayload: Record<string, unknown> | null;
-  applyProjectUpdate: (updater: (prev: Project) => Project) => void;
+  applyProjectUpdate: (
+    updater: (prev: Project) => Project,
+    options?: ProjectUpdateOptions,
+  ) => void;
   clearActiveLibraryDragPayload: () => void;
   currentTime: number;
   getDragPayload: (e: DragEvent) => Record<string, unknown> | null;
@@ -76,6 +80,12 @@ function mergeElementConfig(
   };
 }
 
+function cloneProjectElement(element: ProjectElement) {
+  return JSON.parse(JSON.stringify(element)) as ProjectElement;
+}
+
+const MIN_TIMELINE_ELEMENT_DURATION = 0.2;
+
 export function useTimelineDnd({
   activeLibraryDragPayload,
   applyProjectUpdate,
@@ -96,6 +106,12 @@ export function useTimelineDnd({
   );
   const setTrackContextMenu = useTimelineEditorStore(
     (state) => state.setTrackContextMenu,
+  );
+  const copiedElements = useTimelineEditorStore(
+    (state) => state.copiedElements,
+  );
+  const setCopiedElements = useTimelineEditorStore(
+    (state) => state.setCopiedElements,
   );
 
   const getTrackById = useCallback(
@@ -355,11 +371,14 @@ export function useTimelineDnd({
               trackId,
               snappedRange.start,
             );
-            applyProjectUpdate((prev) => ({
-              ...prev,
-              assets: mergeProjectAssets(prev, assets),
-              elements: [...prev.elements, newElement],
-            }));
+            applyProjectUpdate(
+              (prev) => ({
+                ...prev,
+                assets: mergeProjectAssets(prev, assets),
+                elements: [...prev.elements, newElement],
+              }),
+              { history: "push" },
+            );
             setSelectedIds([newElement.id]);
           }
         }
@@ -436,11 +455,14 @@ export function useTimelineDnd({
           trackId,
           snappedRange.start,
         );
-        applyProjectUpdate((prev) => ({
-          ...prev,
-          assets: mergeProjectAssets(prev, importedAssets),
-          elements: [...prev.elements, newElement],
-        }));
+        applyProjectUpdate(
+          (prev) => ({
+            ...prev,
+            assets: mergeProjectAssets(prev, importedAssets),
+            elements: [...prev.elements, newElement],
+          }),
+          { history: "push" },
+        );
         setSelectedIds([newElement.id]);
         clearTimelineOverlays();
         clearActiveLibraryDragPayload();
@@ -474,39 +496,47 @@ export function useTimelineDnd({
       side: "start" | "end",
       transition: ElementTransition,
     ) => {
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: prev.elements.map((element) =>
-          element.id === elementId
-            ? {
-                ...element,
-                transitionStart:
-                  side === "start"
-                    ? transition
-                    : (element.transitionStart ?? null),
-                transitionEnd:
-                  side === "end" ? transition : (element.transitionEnd ?? null),
-              }
-            : element,
-        ),
-      }));
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: prev.elements.map((element) =>
+            element.id === elementId
+              ? {
+                  ...element,
+                  transitionStart:
+                    side === "start"
+                      ? transition
+                      : (element.transitionStart ?? null),
+                  transitionEnd:
+                    side === "end"
+                      ? transition
+                      : (element.transitionEnd ?? null),
+                }
+              : element,
+          ),
+        }),
+        { history: "push" },
+      );
     },
     [applyProjectUpdate],
   );
 
   const applyEffectToElement = useCallback(
     (elementId: string, effectType: string) => {
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: prev.elements.map((element) =>
-          element.id === elementId
-            ? {
-                ...element,
-                fx: effectType === "none" ? undefined : effectType,
-              }
-            : element,
-        ),
-      }));
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: prev.elements.map((element) =>
+            element.id === elementId
+              ? {
+                  ...element,
+                  fx: effectType === "none" ? undefined : effectType,
+                }
+              : element,
+          ),
+        }),
+        { history: "push" },
+      );
     },
     [applyProjectUpdate],
   );
@@ -614,35 +644,41 @@ export function useTimelineDnd({
         );
         return prev.filter((id) => !removedIds.has(id));
       });
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: prev.elements.filter(
-          (element) => element.trackId !== trackId,
-        ),
-        config: {
-          ...prev.config,
-          timelineTracks: (prev.config?.timelineTracks ?? []).filter(
-            (track) => track.id !== trackId,
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: prev.elements.filter(
+            (element) => element.trackId !== trackId,
           ),
-        },
-      }));
+          config: {
+            ...prev.config,
+            timelineTracks: (prev.config?.timelineTracks ?? []).filter(
+              (track) => track.id !== trackId,
+            ),
+          },
+        }),
+        { history: "push" },
+      );
     },
     [applyProjectUpdate, clearTimelineOverlays, project, setSelectedIds],
   );
 
   const handleToggleTrackEnabled = useCallback(
     (trackId: string) => {
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        config: {
-          ...prev.config,
-          timelineTracks: (prev.config?.timelineTracks ?? []).map((track) =>
-            track.id === trackId
-              ? { ...track, enabled: track.enabled === false }
-              : track,
-          ),
-        },
-      }));
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          config: {
+            ...prev.config,
+            timelineTracks: (prev.config?.timelineTracks ?? []).map((track) =>
+              track.id === trackId
+                ? { ...track, enabled: track.enabled === false }
+                : track,
+            ),
+          },
+        }),
+        { history: "push" },
+      );
     },
     [applyProjectUpdate],
   );
@@ -660,10 +696,13 @@ export function useTimelineDnd({
         trackId,
         style: createDefaultCaptionStyle(),
       };
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: [...prev.elements, caption],
-      }));
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: [...prev.elements, caption],
+        }),
+        { history: "push" },
+      );
       setSelectedIds([caption.id]);
     },
     [applyProjectUpdate, clearTimelineOverlays, setSelectedIds, t],
@@ -692,20 +731,26 @@ export function useTimelineDnd({
         trackId,
         style: createDefaultCaptionStyle(),
       }));
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: [...prev.elements, ...captionElements],
-      }));
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: [...prev.elements, ...captionElements],
+        }),
+        { history: "push" },
+      );
     },
     [applyProjectUpdate, clearTimelineOverlays, project, t],
   );
 
   const removeSelectedElements = useCallback(async () => {
     if (!project) return;
-    applyProjectUpdate((prev) => ({
-      ...prev,
-      elements: prev.elements.filter((el) => !selectedIds.includes(el.id)),
-    }));
+    applyProjectUpdate(
+      (prev) => ({
+        ...prev,
+        elements: prev.elements.filter((el) => !selectedIds.includes(el.id)),
+      }),
+      { history: "push" },
+    );
     setSelectedIds([]);
   }, [applyProjectUpdate, project, selectedIds, setSelectedIds]);
 
@@ -768,7 +813,9 @@ export function useTimelineDnd({
     }
 
     if (didSplit) {
-      applyProjectUpdate((prev) => ({ ...prev, elements: nextElements }));
+      applyProjectUpdate((prev) => ({ ...prev, elements: nextElements }), {
+        history: "push",
+      });
       setSelectedIds(newSelectedIds);
     } else {
       alert(t("Playhead must be inside the selected clip to split."));
@@ -783,28 +830,179 @@ export function useTimelineDnd({
   ]);
 
   const bulkUpdateElements = useCallback(
-    (updates: Partial<ProjectElement>) => {
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: prev.elements.map((el) =>
-          selectedIds.includes(el.id) ? mergeElementConfig(el, updates) : el,
-        ),
-      }));
+    (updates: Partial<ProjectElement>, options?: ProjectUpdateOptions) => {
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: prev.elements.map((el) =>
+            selectedIds.includes(el.id) ? mergeElementConfig(el, updates) : el,
+          ),
+        }),
+        options ?? { history: "push" },
+      );
     },
     [applyProjectUpdate, selectedIds],
   );
 
   const updateElement = useCallback(
-    (id: string, updates: Partial<ProjectElement>) => {
-      applyProjectUpdate((prev) => ({
-        ...prev,
-        elements: prev.elements.map((el) =>
-          el.id === id ? mergeElementConfig(el, updates) : el,
-        ),
-      }));
+    (
+      id: string,
+      updates: Partial<ProjectElement>,
+      options?: ProjectUpdateOptions,
+    ) => {
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: prev.elements.map((el) =>
+            el.id === id ? mergeElementConfig(el, updates) : el,
+          ),
+        }),
+        options ?? { history: "push" },
+      );
     },
     [applyProjectUpdate],
   );
+
+  const copySelectedElements = useCallback(() => {
+    if (!project) {
+      setCopiedElements(null);
+      return;
+    }
+    const elementsToCopy = project.elements
+      .filter((element) => selectedIds.includes(element.id))
+      .sort((a, b) => a.start - b.start)
+      .map(cloneProjectElement);
+    setCopiedElements(elementsToCopy.length > 0 ? elementsToCopy : null);
+  }, [project, selectedIds, setCopiedElements]);
+
+  const pasteCopiedElements = useCallback(() => {
+    if (!project || !copiedElements || copiedElements.length === 0) {
+      return;
+    }
+    const anchorStart = Math.min(
+      ...copiedElements.map((element) => element.start),
+    );
+    const newSelectedIds: string[] = [];
+    const pastedElements = copiedElements.map((element) => {
+      const nextId = generateId("el");
+      const offset = element.start - anchorStart;
+      const cloned = cloneProjectElement(element);
+      const duration = element.end - element.start;
+      const nextElement: ProjectElement = {
+        ...cloned,
+        id: nextId,
+        start: Math.max(0, currentTime + offset),
+        end: Math.max(0, currentTime + offset + duration),
+      };
+      newSelectedIds.push(nextId);
+      return nextElement;
+    });
+    applyProjectUpdate(
+      (prev) => ({
+        ...prev,
+        elements: [...prev.elements, ...pastedElements],
+      }),
+      { history: "push" },
+    );
+    setSelectedIds(newSelectedIds);
+  }, [
+    applyProjectUpdate,
+    copiedElements,
+    currentTime,
+    project,
+    setSelectedIds,
+  ]);
+
+  const trimSelectedLeftToPlayhead = useCallback(() => {
+    if (!project) {
+      return;
+    }
+    let didTrim = false;
+    applyProjectUpdate(
+      (prev) => ({
+        ...prev,
+        elements: prev.elements.map((element) => {
+          if (
+            !selectedIds.includes(element.id) ||
+            currentTime <= element.start + 0.001 ||
+            currentTime >= element.end - 0.001
+          ) {
+            return element;
+          }
+          if (element.end - currentTime < MIN_TIMELINE_ELEMENT_DURATION) {
+            return element;
+          }
+          didTrim = true;
+          if (element.type === "audio" || element.type === "video") {
+            const trimStart =
+              typeof element.trimStart === "number" &&
+              Number.isFinite(element.trimStart)
+                ? element.trimStart
+                : 0;
+            const nextTrimStart = trimStart + (currentTime - element.start);
+            return {
+              ...element,
+              start: currentTime,
+              trimStart: nextTrimStart,
+            };
+          }
+          return {
+            ...element,
+            start: currentTime,
+          };
+        }),
+      }),
+      { history: "push" },
+    );
+    if (!didTrim) {
+      alert(t("Playhead must be inside the selected clip to trim."));
+    }
+  }, [applyProjectUpdate, currentTime, project, selectedIds, t]);
+
+  const trimSelectedRightToPlayhead = useCallback(() => {
+    if (!project) {
+      return;
+    }
+    let didTrim = false;
+    applyProjectUpdate(
+      (prev) => ({
+        ...prev,
+        elements: prev.elements.map((element) => {
+          if (
+            !selectedIds.includes(element.id) ||
+            currentTime <= element.start + 0.001 ||
+            currentTime >= element.end - 0.001
+          ) {
+            return element;
+          }
+          if (currentTime - element.start < MIN_TIMELINE_ELEMENT_DURATION) {
+            return element;
+          }
+          didTrim = true;
+          if (element.type === "audio" || element.type === "video") {
+            const trimStart =
+              typeof element.trimStart === "number" &&
+              Number.isFinite(element.trimStart)
+                ? element.trimStart
+                : 0;
+            return {
+              ...element,
+              end: currentTime,
+              trimEnd: trimStart + (currentTime - element.start),
+            };
+          }
+          return {
+            ...element,
+            end: currentTime,
+          };
+        }),
+      }),
+      { history: "push" },
+    );
+    if (!didTrim) {
+      alert(t("Playhead must be inside the selected clip to trim."));
+    }
+  }, [applyProjectUpdate, currentTime, project, selectedIds, t]);
 
   useEffect(() => {
     if (!trackContextMenu) {
@@ -820,6 +1018,7 @@ export function useTimelineDnd({
   return {
     bulkUpdateElements,
     clearTimelineOverlays,
+    copySelectedElements,
     handleAddCaptionAt,
     handleClipDragOver,
     handleClipDrop,
@@ -830,10 +1029,13 @@ export function useTimelineDnd({
     handleTrackDragOver,
     handleTrackDrop,
     handleToggleTrackEnabled,
+    pasteCopiedElements,
     removeSelectedElements,
     snapGuide,
     splitSelectedAtPlayhead,
     trackContextMenu,
+    trimSelectedLeftToPlayhead,
+    trimSelectedRightToPlayhead,
     updateElement,
   };
 }

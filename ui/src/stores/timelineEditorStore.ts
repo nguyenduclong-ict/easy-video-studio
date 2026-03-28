@@ -23,6 +23,7 @@ type SetStateAction<T> = T | ((prev: T) => T);
 
 interface TimelineEditorState {
   activeInteraction: string | null;
+  copiedElements: ProjectElement[] | null;
   draftElement: ProjectElement | null;
   draftElements: ProjectElement[] | null;
   dragPreview: DragPreviewState | null;
@@ -30,6 +31,7 @@ interface TimelineEditorState {
   selectedIds: string[];
   selectionBox: SelectionBoxState | null;
   setActiveInteraction: (value: string | null) => void;
+  setCopiedElements: (value: SetStateAction<ProjectElement[] | null>) => void;
   setDraftElement: (value: SetStateAction<ProjectElement | null>) => void;
   setDraftElements: (value: SetStateAction<ProjectElement[] | null>) => void;
   setDragPreview: (value: SetStateAction<DragPreviewState | null>) => void;
@@ -51,6 +53,7 @@ function resolveNextValue<T>(value: SetStateAction<T>, prev: T) {
 
 const INITIAL_TIMELINE_EDITOR_STATE = {
   activeInteraction: null,
+  copiedElements: null,
   draftElement: null,
   draftElements: null,
   dragPreview: null,
@@ -62,6 +65,7 @@ const INITIAL_TIMELINE_EDITOR_STATE = {
 } satisfies Pick<
   TimelineEditorState,
   | "activeInteraction"
+  | "copiedElements"
   | "draftElement"
   | "draftElements"
   | "dragPreview"
@@ -76,6 +80,10 @@ export const useTimelineEditorStore = create<TimelineEditorState>((set) => ({
   ...INITIAL_TIMELINE_EDITOR_STATE,
   resetTransientTimelineState: () => set(INITIAL_TIMELINE_EDITOR_STATE),
   setActiveInteraction: (activeInteraction) => set({ activeInteraction }),
+  setCopiedElements: (value) =>
+    set((state) => ({
+      copiedElements: resolveNextValue(value, state.copiedElements),
+    })),
   setDraftElement: (value) =>
     set((state) => ({
       draftElement: resolveNextValue(value, state.draftElement),

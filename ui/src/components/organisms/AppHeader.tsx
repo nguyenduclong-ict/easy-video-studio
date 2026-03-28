@@ -11,8 +11,10 @@ import {
   MessageSquare,
   Mic2,
   RefreshCw,
+  Redo2,
   Save,
   Settings2,
+  Undo2,
   Video,
 } from "lucide-react";
 import { Divider, WindowControls } from "../atoms";
@@ -47,7 +49,15 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
   const handleOpenFolder = useProjectSessionStore(
     (state) => state.handleOpenFolder,
   );
+  const canRedo = useProjectSessionStore((state) => state.canRedo);
+  const canUndo = useProjectSessionStore((state) => state.canUndo);
   const closeProject = useProjectSessionStore((state) => state.closeProject);
+  const redoProjectChange = useProjectSessionStore(
+    (state) => state.redoProjectChange,
+  );
+  const undoProjectChange = useProjectSessionStore(
+    (state) => state.undoProjectChange,
+  );
   const activeAiFeature = useAiStudioStore((state) => state.activeAiFeature);
   const openAiFeature = useAiStudioStore((state) => state.openAiFeature);
   const isAiMenuOpen = useShellUiStore((state) => state.isAiMenuOpen);
@@ -140,6 +150,27 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
                     ) : null
                   }
                 />
+                <MenuActionItem
+                  icon={Undo2}
+                  label={t("Undo")}
+                  onClick={
+                    undoProjectChange
+                      ? () => runMenuAction(undoProjectChange)
+                      : undefined
+                  }
+                  disabled={!canUndo}
+                />
+                <MenuActionItem
+                  icon={Redo2}
+                  label={t("Redo")}
+                  onClick={
+                    redoProjectChange
+                      ? () => runMenuAction(redoProjectChange)
+                      : undefined
+                  }
+                  disabled={!canRedo}
+                />
+                <Divider className="mx-2 my-1" />
                 <MenuActionItem
                   icon={Download}
                   label={t("Export video")}

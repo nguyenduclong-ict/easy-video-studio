@@ -7,10 +7,14 @@ import {
   defaultAiGenConfig,
   defaultAudioGenParams,
   defaultCaptionParams,
+  defaultCaptionRewriteConfig,
   defaultEditorLayout,
+  defaultExportDefaults,
   defaultUiLanguage,
   emptyFeatureConfig,
   parseAiDefaults,
+  type CaptionRewriteConfig,
+  type ExportDefaults,
   type UiLanguage,
 } from "./aiStudio/appShared";
 import { useI18n } from "../i18n";
@@ -51,8 +55,13 @@ export function useEditorSettings() {
     useState<FeatureConfig>(emptyFeatureConfig());
   const [audioGenParams, setAudioGenParams] = useState(defaultAudioGenParams);
   const [captionParams, setCaptionParams] = useState(defaultCaptionParams);
+  const [captionRewriteConfig, setCaptionRewriteConfig] =
+    useState<CaptionRewriteConfig>(defaultCaptionRewriteConfig);
   const [aiGenConfig, setAiGenConfig] = useState(defaultAiGenConfig);
   const [editorLayout, setEditorLayout] = useState(defaultEditorLayout);
+  const [exportDefaults, setExportDefaults] = useState<ExportDefaults>(
+    defaultExportDefaults,
+  );
   const [uiLanguage, setUiLanguage] = useState<UiLanguage>(defaultUiLanguage);
   const [settingsToast, setSettingsToast] = useState<string | null>(null);
 
@@ -68,6 +77,7 @@ export function useEditorSettings() {
       defaults: {
         tts: audioGenParams,
         caption: captionParams,
+        captionRewrite: captionRewriteConfig,
         whisper: { model: captionParams.model },
         imageSearch: {
           targetDuration: aiGenConfig.targetDuration,
@@ -76,8 +86,10 @@ export function useEditorSettings() {
           desiredImageCountMax: aiGenConfig.desiredImageCountMax,
           imageParallelism: aiGenConfig.imageParallelism,
           outputLanguage: aiGenConfig.outputLanguage,
+          additionalDescription: aiGenConfig.additionalDescription,
         },
         editorLayout,
+        export: exportDefaults,
         ui: {
           language: uiLanguage,
         },
@@ -88,8 +100,10 @@ export function useEditorSettings() {
       featureConfig,
       audioGenParams,
       captionParams,
+      captionRewriteConfig,
       aiGenConfig,
       editorLayout,
+      exportDefaults,
       uiLanguage,
     ],
   );
@@ -127,8 +141,10 @@ export function useEditorSettings() {
         );
         setAudioGenParams(aiDefaults.audioGenParams);
         setCaptionParams(aiDefaults.captionParams);
+        setCaptionRewriteConfig(aiDefaults.captionRewriteConfig);
         setAiGenConfig(aiDefaults.aiGenConfig);
         setEditorLayout(aiDefaults.editorLayout);
+        setExportDefaults(aiDefaults.exportDefaults);
         setUiLanguage(aiDefaults.uiLanguage);
         hasLoadedSettingsRef.current = true;
         settingsSnapshotRef.current = JSON.stringify({
@@ -137,6 +153,7 @@ export function useEditorSettings() {
           defaults: {
             tts: aiDefaults.audioGenParams,
             caption: aiDefaults.captionParams,
+            captionRewrite: aiDefaults.captionRewriteConfig,
             whisper: { model: aiDefaults.captionParams.model },
             imageSearch: {
               targetDuration: aiDefaults.aiGenConfig.targetDuration,
@@ -146,8 +163,11 @@ export function useEditorSettings() {
               desiredImageCountMax: aiDefaults.aiGenConfig.desiredImageCountMax,
               imageParallelism: aiDefaults.aiGenConfig.imageParallelism,
               outputLanguage: aiDefaults.aiGenConfig.outputLanguage,
+              additionalDescription:
+                aiDefaults.aiGenConfig.additionalDescription,
             },
             editorLayout: aiDefaults.editorLayout,
+            export: aiDefaults.exportDefaults,
             ui: {
               language: aiDefaults.uiLanguage,
             },
@@ -264,16 +284,20 @@ export function useEditorSettings() {
     aiGenConfig,
     audioGenParams,
     captionParams,
+    captionRewriteConfig,
     featureConfig,
     handleAddProvider,
     handleSaveSettings,
     editorLayout,
+    exportDefaults,
     isSettingsModalOpen,
     providers: providersState,
     setAiGenConfig,
     setAudioGenParams,
     setCaptionParams,
+    setCaptionRewriteConfig,
     setEditorLayout,
+    setExportDefaults,
     setFeatureConfig,
     setIsSettingsModalOpen,
     settingsToast,

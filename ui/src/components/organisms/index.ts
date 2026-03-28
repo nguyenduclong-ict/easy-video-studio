@@ -1,5 +1,7 @@
 export { default as AIStudioModal } from "./AIStudioModal";
 export { default as AppHeader } from "./AppHeader";
+export { default as ExportVideoModal } from "./ExportVideoModal";
+export { default as ExportVideoResultDialog } from "./ExportVideoResultDialog";
 export { default as LeftSidebar } from "./LeftSidebar";
 export { default as PreviewPanel } from "./PreviewPanel";
 export { default as PropertyInspector } from "./PropertyInspector";

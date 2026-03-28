@@ -8,6 +8,20 @@ from moviepy import AudioFileClip
 from src.core.env import TEMP_DIR
 
 
+_VOICE_CACHE: list[dict] | None = None
+
+
+def _run_async(coro):
+    try:
+        return asyncio.run(coro)
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        try:
+            return loop.run_until_complete(coro)
+        finally:
+            loop.close()
+
+
 async def _generate_speech_async(
     text: str, voice: str, speed: str, pitch: float, output_path: str
 ):
@@ -17,6 +31,49 @@ async def _generate_speech_async(
     pitch_value = f"{pitch_hz:+d}Hz"
     communicate = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch_value)
     await communicate.save(output_path)
+
+
+async def _list_voices_async():
+    return await edge_tts.list_voices()
+
+
+def list_voices(force_refresh: bool = False) -> dict:
+    global _VOICE_CACHE
+    try:
+        if _VOICE_CACHE is None or force_refresh:
+            raw_voices = _run_async(_list_voices_async())
+            normalized_voices = []
+            for voice in raw_voices:
+                if not isinstance(voice, dict):
+                    continue
+                short_name = voice.get("ShortName")
+                if not isinstance(short_name, str) or not short_name.strip():
+                    continue
+                locale = voice.get("Locale")
+                gender = voice.get("Gender")
+                friendly_name = voice.get("FriendlyName")
+                normalized_voices.append(
+                    {
+                        "shortName": short_name,
+                        "displayName": short_name,
+                        "friendlyName": friendly_name
+                        if isinstance(friendly_name, str)
+                        else "",
+                        "locale": locale if isinstance(locale, str) else "",
+                        "gender": gender if isinstance(gender, str) else "",
+                    }
+                )
+            _VOICE_CACHE = sorted(
+                normalized_voices,
+                key=lambda voice: (
+                    voice.get("locale", ""),
+                    voice.get("gender", ""),
+                    voice.get("shortName", ""),
+                ),
+            )
+        return {"success": True, "data": list(_VOICE_CACHE or [])}
+    except Exception as exc:
+        return {"success": False, "error": str(exc), "data": list(_VOICE_CACHE or [])}
 
 
 def generate_speech(

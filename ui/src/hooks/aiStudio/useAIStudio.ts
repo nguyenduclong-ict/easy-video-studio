@@ -30,6 +30,7 @@ import type {
   AiGenConfig,
   AudioGenParams,
   CaptionParams,
+  CaptionRewriteConfig,
 } from "./appShared";
 
 interface UseAIStudioOptions {
@@ -38,6 +39,7 @@ interface UseAIStudioOptions {
   applyProjectUpdate: (updater: (prev: Project) => Project) => void;
   audioGenParams: AudioGenParams;
   captionParams: CaptionParams;
+  captionRewriteConfig: CaptionRewriteConfig;
   currentTime: number;
   project: Project | null;
   selectedElementData: ProjectElement | undefined;
@@ -54,6 +56,7 @@ export function useAIStudio({
   applyProjectUpdate,
   audioGenParams,
   captionParams,
+  captionRewriteConfig,
   currentTime,
   project,
   selectedElementData,
@@ -370,7 +373,11 @@ export function useAIStudio({
         setCaptionRewriteStatusMessage(
           "Đang chỉnh lại phụ đề theo kịch bản...",
         );
-        const res = await pyApi.rewriteCaptions(scriptText, captionSrt);
+        const res = await pyApi.rewriteCaptions(
+          scriptText,
+          captionSrt,
+          captionRewriteConfig.additionalPrompt.trim() || null,
+        );
         if (!res.success || !res.items || res.items.length === 0) {
           throw new Error(res.error ?? t("Caption rewrite failed"));
         }
@@ -398,6 +405,7 @@ export function useAIStudio({
             ? aiGenConfig.desiredImageCountMax
             : null,
           aiGenConfig.outputLanguage.trim() || null,
+          aiGenConfig.additionalDescription.trim() || null,
           aiGenConfig.imageParallelism,
         );
         if (!res.success || !res.jobId) {
@@ -530,14 +538,27 @@ export function useAIStudio({
       if (!res.success || !res.importedElements) {
         throw new Error(res.error ?? t("Import failed"));
       }
-      const importedElements = res.importedElements.map((element) => ({
-        ...element,
-        id: generateId("el"),
-      }));
-      applyProjectUpdate((prev) => ({
-        ...upsertProjectAssets(prev, res.importedAssets ?? []),
-        elements: [...prev.elements, ...importedElements],
-      }));
+      const importedElementsPayload = res.importedElements;
+      applyProjectUpdate((prev) => {
+        const { trackId, timelineTracks } = pickEmptyTrackForKind(
+          prev,
+          "visual",
+        );
+        const importedElements = importedElementsPayload.map((element) => ({
+          ...element,
+          id: generateId("el"),
+          trackId,
+        }));
+        const nextProject = upsertProjectAssets(prev, res.importedAssets ?? []);
+        return {
+          ...nextProject,
+          elements: [...nextProject.elements, ...importedElements],
+          config: {
+            ...nextProject.config,
+            timelineTracks,
+          },
+        };
+      });
       if (imageGenerationJobId && isImageGenerating) {
         setAiSuggestions((prev) =>
           prev.map((item) =>

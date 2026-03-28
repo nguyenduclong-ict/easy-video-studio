@@ -6,6 +6,8 @@ import {
   AppHeader,
   BlockingOverlay,
   EditorTemplate,
+  ExportVideoResultDialog,
+  ExportVideoModal,
   LeftSidebar,
   PreviewPanel,
   PropertyInspector,
@@ -24,6 +26,7 @@ import {
   useTimeline,
   useTimelineViewportController,
   useTimelineDnd,
+  useTimelineKeyboardShortcuts,
 } from "./hooks";
 import {
   removeProjectAssetRecord,
@@ -73,6 +76,9 @@ const App = () => {
 
   const settings = useEditorSettings();
   const projectSession = useProjectSession();
+  const project = projectSession.project;
+  const projectId = projectSession.project?.id;
+  const setProjectSessionExportSettings = projectSession.setExportSettings;
   useEffect(() => {
     if (locale !== settings.uiLanguage) {
       setLocale(settings.uiLanguage);
@@ -111,6 +117,7 @@ const App = () => {
     handleTimelineMouseDown,
     snapGuide: interactionSnapGuide,
   } = useTimeline({
+    applyProjectUpdate: projectSession.applyProjectUpdate,
     project: projectSession.project,
     timelineTracks: projectSession.timelineTracks,
     currentTime: playback.currentTime,
@@ -120,12 +127,10 @@ const App = () => {
     setSelectedIds,
     setDraftElement,
     setDraftElements,
-    setProject: projectSession.setProject,
     setActiveInteraction,
     setDragPreview,
     draftElement,
     draftElements,
-    generateTrackId: projectSession.generateTrackId,
   });
 
   const selectedElements = useMemo(
@@ -149,6 +154,7 @@ const App = () => {
     applyProjectUpdate: projectSession.applyProjectUpdate,
     audioGenParams: settings.audioGenParams,
     captionParams: settings.captionParams,
+    captionRewriteConfig: settings.captionRewriteConfig,
     currentTime: playback.currentTime,
     project: projectSession.project,
     selectedElementData,
@@ -163,28 +169,43 @@ const App = () => {
     useProjectSessionStore.getState().syncProjectSession({
       applyProjectUpdate: projectSession.applyProjectUpdate,
       aspectRatio: projectSession.aspectRatio,
+      canRedo: projectSession.canRedo,
+      canUndo: projectSession.canUndo,
+      cancelExportVideo: projectSession.cancelExportVideo,
+      closeExportResult: projectSession.closeExportResult,
       closeProject: projectSession.closeProject,
+      exportProgress: projectSession.exportProgress,
+      exportResult: projectSession.exportResult,
       duration: projectSession.duration,
       generateTrackId: projectSession.generateTrackId,
       handleBrowseProjectDirectory: projectSession.handleBrowseProjectDirectory,
+      confirmExportVideo: projectSession.confirmExportVideo,
+      exportSettings: projectSession.exportSettings,
       handleExportVideo: projectSession.handleExportVideo,
       handleLoadProject: projectSession.handleLoadProject,
       handleOpenFolder: projectSession.handleOpenFolder,
       handleSaveProject: projectSession.handleSaveProject,
       handleStartNewProject: projectSession.handleStartNewProject,
       isCreatingProject: projectSession.isCreatingProject,
+      isCancellingExport: projectSession.isCancellingExport,
+      isExportModalOpen: projectSession.isExportModalOpen,
       isNewProjectModalOpen: projectSession.isNewProjectModalOpen,
       isProjectMenuOpen: projectSession.isProjectMenuOpen,
       isRendering: projectSession.isRendering,
       newProjectName: projectSession.newProjectName,
       newProjectPath: projectSession.newProjectPath,
       newProjectRatio: projectSession.newProjectRatio,
+      openExportResultFolder: projectSession.openExportResultFolder,
       openRecentProject: projectSession.openRecentProject,
       playbackEnd: projectSession.playbackEnd,
       project: projectSession.project,
+      redoProjectChange: projectSession.redoProjectChange,
       recentProjects: projectSession.recentProjects,
+      resetProjectHistory: projectSession.resetProjectHistory,
       saveStatus: projectSession.saveStatus,
       setAspectRatio: projectSession.setAspectRatio,
+      setExportSettings: projectSession.setExportSettings,
+      setIsExportModalOpen: projectSession.setIsExportModalOpen,
       setIsNewProjectModalOpen: projectSession.setIsNewProjectModalOpen,
       setIsProjectMenuOpen: projectSession.setIsProjectMenuOpen,
       setNewProjectName: projectSession.setNewProjectName,
@@ -192,8 +213,23 @@ const App = () => {
       setNewProjectRatio: projectSession.setNewProjectRatio,
       setProject: projectSession.setProject,
       timelineTracks: projectSession.timelineTracks,
+      undoProjectChange: projectSession.undoProjectChange,
     });
   }, [projectSession]);
+
+  useEffect(() => {
+    if (!project) {
+      if (selectedIds.length > 0) {
+        setSelectedIds([]);
+      }
+      return;
+    }
+    const validIds = new Set(project.elements.map((element) => element.id));
+    const nextSelectedIds = selectedIds.filter((id) => validIds.has(id));
+    if (nextSelectedIds.length !== selectedIds.length) {
+      setSelectedIds(nextSelectedIds);
+    }
+  }, [project, selectedIds, setSelectedIds]);
 
   useEffect(() => {
     useSettingsStore.getState().syncSettings({
@@ -201,6 +237,7 @@ const App = () => {
       audioGenParams: settings.audioGenParams,
       captionParams: settings.captionParams,
       editorLayout: settings.editorLayout,
+      exportDefaults: settings.exportDefaults,
       featureConfig: settings.featureConfig,
       handleAddProvider: settings.handleAddProvider,
       handleSaveSettings: settings.handleSaveSettings,
@@ -210,6 +247,7 @@ const App = () => {
       setAudioGenParams: settings.setAudioGenParams,
       setCaptionParams: settings.setCaptionParams,
       setEditorLayout: settings.setEditorLayout,
+      setExportDefaults: settings.setExportDefaults,
       setFeatureConfig: settings.setFeatureConfig,
       setIsSettingsModalOpen: settings.setIsSettingsModalOpen,
       setProviders: settings.setProviders,
@@ -221,6 +259,21 @@ const App = () => {
       updateProvider: settings.updateProvider,
     });
   }, [settings]);
+
+  useEffect(() => {
+    if (!setProjectSessionExportSettings) {
+      return;
+    }
+    setProjectSessionExportSettings((prev) => ({
+      ...prev,
+      outputDirectory:
+        settings.exportDefaults.outputDirectory || prev.outputDirectory,
+    }));
+  }, [
+    projectId,
+    setProjectSessionExportSettings,
+    settings.exportDefaults.outputDirectory,
+  ]);
 
   useEffect(() => {
     usePlaybackStore.getState().syncPlayback({
@@ -423,8 +476,26 @@ const App = () => {
     await copyTextToClipboard(captionsToSrt(selectedCaptions));
   }
 
-  const project = projectSession.project;
   const snapGuide = timelineDnd.snapGuide ?? interactionSnapGuide;
+
+  useTimelineKeyboardShortcuts({
+    canRedo: projectSession.canRedo,
+    canUndo: projectSession.canUndo,
+    hasProject: Boolean(project),
+    isModalOpen:
+      settings.isSettingsModalOpen ||
+      projectSession.isExportModalOpen ||
+      Boolean(projectSession.exportResult?.isOpen) ||
+      projectSession.isNewProjectModalOpen ||
+      aiStudio.activeAiFeature !== null,
+    onCopy: timelineDnd.copySelectedElements,
+    onDelete: timelineDnd.removeSelectedElements,
+    onPaste: timelineDnd.pasteCopiedElements,
+    onRedo: projectSession.redoProjectChange,
+    onTrimLeft: timelineDnd.trimSelectedLeftToPlayhead,
+    onTrimRight: timelineDnd.trimSelectedRightToPlayhead,
+    onUndo: projectSession.undoProjectChange,
+  });
 
   if (!project) {
     return (
@@ -516,8 +587,12 @@ const App = () => {
           onToggleTrackEnabled={timelineDnd.handleToggleTrackEnabled}
           onClipDragOver={timelineDnd.handleClipDragOver}
           onClipDrop={timelineDnd.handleClipDrop}
+          onRedo={projectSession.redoProjectChange}
           onRemoveSelected={timelineDnd.removeSelectedElements}
           onSplitSelected={timelineDnd.splitSelectedAtPlayhead}
+          onTrimLeft={timelineDnd.trimSelectedLeftToPlayhead}
+          onTrimRight={timelineDnd.trimSelectedRightToPlayhead}
+          onUndo={projectSession.undoProjectChange}
         />
       }
     >
@@ -563,6 +638,9 @@ const App = () => {
         onSave={settings.handleSaveSettings}
       />
 
+      <ExportVideoModal />
+      <ExportVideoResultDialog />
+
       <AIStudioModal
         activeFeature={aiStudio.activeAiFeature}
         onRequestClose={aiStudio.requestCloseAiFeature}
@@ -571,6 +649,8 @@ const App = () => {
         setAudioGenParams={settings.setAudioGenParams}
         captionParams={settings.captionParams}
         setCaptionParams={settings.setCaptionParams}
+        captionRewriteConfig={settings.captionRewriteConfig}
+        setCaptionRewriteConfig={settings.setCaptionRewriteConfig}
         aiGenConfig={settings.aiGenConfig}
         setAiGenConfig={settings.setAiGenConfig}
         onAITask={aiStudio.handleAITask}
@@ -635,11 +715,19 @@ const App = () => {
         />
       )}
 
-      {projectSession.isRendering && (
+      {projectSession.isRendering && !projectSession.isExportModalOpen && (
         <BlockingOverlay
           icon={RefreshCw}
-          iconClassName="text-blue-500 animate-spin"
-          message={t("Rendering video...")}
+          iconClassName={
+            projectSession.isCancellingExport
+              ? "text-blue-500 animate-pulse"
+              : "text-blue-500 animate-spin"
+          }
+          message={
+            projectSession.exportProgress
+              ? `${projectSession.exportProgress.message} (${projectSession.exportProgress.percent}%)`
+              : t("Rendering video...")
+          }
         />
       )}
 

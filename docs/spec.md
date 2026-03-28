@@ -1,7 +1,7 @@
 ﻿# EASY VIDEO STUDIO - Đặc Tả Ứng Dụng (Application Specification)
 
-> **Phiên bản:** 1.2.0  
-> **Ngày cập nhật:** 2026-03-26  
+> **Phiên bản:** 1.2.1  
+> **Ngày cập nhật:** 2026-03-29  
 > **Mục đích:** Tài liệu đặc tả chức năng của ứng dụng.
 
 ---
@@ -162,7 +162,10 @@ Mỗi phần tử timeline có các nhóm thuộc tính chính:
   - Background wrap text
   - Chỉnh màu chữ, font size, font family, text align
   - Chọn text effect: toàn bộ hoặc từng chữ
+  - Preview `word-by-word` dùng token reveal để giữ wrap ổn định
   - Export caption đã chọn sang `.srt`
+
+> Lưu ý: text transition nâng cao cho caption như fade/slide/pop theo từ hiện chưa được triển khai.
 
 ---
 
@@ -237,3 +240,4 @@ easy-video-editor/
 Phần trạng thái triển khai, known limitations và roadmap đã được tách sang:
 
 - `docs/progress.md`
+- `docs/features.md`

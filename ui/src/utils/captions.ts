@@ -1,4 +1,5 @@
 import type { ElementStyle, ProjectElement } from "../types";
+import { normalizeCaptionFontFamily } from "./captionFonts";
 
 export interface CaptionSrtItem {
   start: number;
@@ -11,7 +12,9 @@ export function createDefaultCaptionStyle(): ElementStyle {
     position: "bottom",
     color: "#FFFFFF",
     fontSize: 16,
-    fontFamily: "Arial",
+    fontFamily: "Noto Sans",
+    fontStyle: "normal",
+    fontWeight: 400,
     backgroundEnabled: false,
     backgroundColor: "#000000",
     backgroundWrap: true,
@@ -28,6 +31,9 @@ export function mergeCaptionStyle(
     ...createDefaultCaptionStyle(),
     ...(fallback ?? {}),
     ...(base ?? {}),
+    fontFamily: normalizeCaptionFontFamily(
+      base?.fontFamily ?? fallback?.fontFamily,
+    ),
   };
 }
 

@@ -28,6 +28,8 @@ export interface ElementStyle {
   color?: string;
   fontSize?: number;
   fontFamily?: string;
+  fontStyle?: "normal" | "italic";
+  fontWeight?: number;
   shadowBlur?: number;
   shadowColor?: string;
   shadowEnabled?: boolean;
@@ -99,6 +101,12 @@ export interface Project {
   [key: string]: unknown;
 }
 
+export type ProjectUpdateHistoryMode = "push" | "skip";
+
+export interface ProjectUpdateOptions {
+  history?: ProjectUpdateHistoryMode;
+}
+
 export interface LibraryAsset {
   id: string;
   kind: "image" | "video" | "audio";
@@ -106,6 +114,38 @@ export interface LibraryAsset {
   path: string;
   createdAt?: string;
   duration?: number;
+}
+
+export interface ExportSettings {
+  audioBitrate: "128k" | "192k" | "320k";
+  codec: "h264";
+  fileName: string;
+  fps: 24 | 30 | 60;
+  format: "mp4" | "mov";
+  includeAudio: boolean;
+  outputDirectory: string;
+  quality: "draft" | "balanced" | "high";
+  resolution:
+    | "720x1280"
+    | "1080x1920"
+    | "1440x2560"
+    | "1280x720"
+    | "1920x1080"
+    | "2560x1440"
+    | "720x720"
+    | "1080x1080"
+    | "1440x1440"
+    | "864x1080"
+    | "1080x1350"
+    | "1440x1800";
+}
+
+export interface TtsVoiceOption {
+  displayName: string;
+  friendlyName?: string;
+  gender?: string;
+  locale?: string;
+  shortName: string;
 }
 
 export interface RecentProject {

@@ -13,6 +13,7 @@ import threading
 import webview
 
 from src.api import ai_search, render, stt, tts
+from src.core.env import OUTPUT_DIR
 from src.core import library, project, subtitles
 from src.core.media_server import MediaServer
 from src.core.settings import get_settings, save_settings
@@ -30,6 +31,28 @@ SAVE_DIALOG_KIND = _get_dialog_kind("SAVE", "SAVE_DIALOG")
 FOLDER_DIALOG_KIND = _get_dialog_kind("FOLDER", "FOLDER_DIALOG")
 
 
+def _run_export_video_job(
+    project_json: str,
+    config_json: str,
+    result_queue: multiprocessing.queues.Queue,
+) -> None:
+    def progress_callback(payload: dict) -> None:
+        result_queue.put({"type": "progress", "payload": payload})
+
+    result = render.render_video(project_json, config_json, progress_callback)
+    result_queue.put({"type": "result", "result": result})
+
+
+def _cleanup_export_output_path(path: str | None) -> None:
+    if not path or not isinstance(path, str):
+        return
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except Exception:
+        return
+
+
 class Api:
     def __init__(self, media_server: MediaServer | None = None):
         self._is_maximized = False
@@ -41,6 +64,8 @@ class Api:
         self._stt_jobs_lock = threading.Lock()
         self._tts_jobs: dict[str, dict] = {}
         self._tts_jobs_lock = threading.Lock()
+        self._export_jobs: dict[str, dict] = {}
+        self._export_jobs_lock = threading.Lock()
 
     def _allow_media_path(self, path: str | None) -> None:
         if not self._media_server or not path:
@@ -81,6 +106,91 @@ class Api:
 
     def _emit_tts_event(self, event_name: str, payload: dict) -> None:
         self._emit_frontend_event(event_name, payload)
+
+    def _emit_export_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _watch_export_video_job(
+        self,
+        job_id: str,
+        worker_process: multiprocessing.process.BaseProcess,
+        result_queue: multiprocessing.queues.Queue,
+    ) -> None:
+        final_result: dict | None = None
+
+        while True:
+            try:
+                message = result_queue.get(timeout=0.2)
+            except queue.Empty:
+                if worker_process.is_alive():
+                    continue
+                with self._export_jobs_lock:
+                    job = self._export_jobs.get(job_id)
+                    if not job:
+                        return
+                    if job.get("cancelled"):
+                        break
+                final_result = {
+                    "success": False,
+                    "error": "Export process stopped unexpectedly.",
+                }
+                break
+
+            if not isinstance(message, dict):
+                continue
+
+            message_type = message.get("type")
+            if message_type == "progress":
+                payload = message.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                stage = payload.get("stage")
+                if stage not in {"completed", "failed"}:
+                    self._emit_export_event("export-video-progress", payload)
+                continue
+
+            if message_type == "result":
+                payload = message.get("result")
+                final_result = payload if isinstance(payload, dict) else None
+                break
+
+        worker_process.join(timeout=1)
+        with self._export_jobs_lock:
+            job = self._export_jobs.pop(job_id, None)
+        if not job:
+            return
+
+        if job.get("cancelled"):
+            _cleanup_export_output_path(job.get("outputPath"))
+            self._emit_export_event("export-video-cancelled", {"jobId": job_id})
+            return
+
+        if final_result and final_result.get("success"):
+            self._emit_export_event(
+                "export-video-completed",
+                {
+                    "jobId": job_id,
+                    "message": "Export complete",
+                    "percent": 100,
+                    "path": final_result.get("path"),
+                    "encoder": final_result.get("encoder"),
+                    "encoderMode": final_result.get("encoderMode"),
+                },
+            )
+            return
+
+        self._emit_export_event(
+            "export-video-failed",
+            {
+                "jobId": job_id,
+                "message": (
+                    final_result.get("error")
+                    if isinstance(final_result, dict)
+                    else "Export failed."
+                ),
+                "percent": 0,
+            },
+        )
 
     def _watch_extract_script_job(
         self,
@@ -423,6 +533,7 @@ class Api:
         desired_image_count_min: int | None,
         desired_image_count_max: int | None,
         output_language: str | None,
+        additional_description: str | None,
         parallelism: int,
     ) -> None:
         summary_result = ai_search.summarize_images(
@@ -431,6 +542,7 @@ class Api:
             desired_image_count_min,
             desired_image_count_max,
             output_language,
+            additional_description,
         )
         if not summary_result.get("success"):
             with self._image_jobs_lock:
@@ -908,8 +1020,82 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+    def get_default_export_directory(self):
+        try:
+            os.makedirs(OUTPUT_DIR, exist_ok=True)
+            self._allow_media_path(OUTPUT_DIR)
+            return {"success": True, "path": OUTPUT_DIR}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def export_video(self, project_json: str, config_json: str):
-        return render.render_video(project_json, config_json)
+        self._emit_export_event("export-video-started", {"percent": 0})
+
+        def progress_callback(payload: dict) -> None:
+            stage = payload.get("stage")
+            if stage == "completed":
+                self._emit_export_event("export-video-completed", payload)
+            elif stage == "failed":
+                self._emit_export_event("export-video-failed", payload)
+            else:
+                self._emit_export_event("export-video-progress", payload)
+
+        return render.render_video(project_json, config_json, progress_callback)
+
+    def start_export_video_job(self, project_json: str, config_json: str):
+        try:
+            job_id = f"export-job-{os.urandom(6).hex()}"
+            config_payload = json.loads(config_json)
+            if not isinstance(config_payload, dict):
+                return {"success": False, "error": "Invalid export config"}
+            output_path = render.resolve_export_output_path(config_payload)
+            config_payload["outputPath"] = output_path
+            config_json = json.dumps(config_payload)
+            ctx = multiprocessing.get_context("spawn")
+            result_queue = ctx.Queue()
+            worker_process = ctx.Process(
+                target=_run_export_video_job,
+                args=(project_json, config_json, result_queue),
+                daemon=True,
+            )
+            with self._export_jobs_lock:
+                self._export_jobs[job_id] = {
+                    "process": worker_process,
+                    "queue": result_queue,
+                    "cancelled": False,
+                    "outputPath": output_path,
+                }
+            self._allow_media_path(output_path)
+            worker_process.start()
+            self._emit_export_event(
+                "export-video-started",
+                {"jobId": job_id, "percent": 0, "path": output_path},
+            )
+            watcher = threading.Thread(
+                target=self._watch_export_video_job,
+                args=(job_id, worker_process, result_queue),
+                daemon=True,
+            )
+            watcher.start()
+            return {"success": True, "jobId": job_id}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def cancel_export_video_job(self, job_id: str):
+        try:
+            with self._export_jobs_lock:
+                job = self._export_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cancelled"] = True
+                worker_process = job.get("process")
+            if isinstance(worker_process, multiprocessing.process.BaseProcess):
+                if worker_process.is_alive():
+                    worker_process.terminate()
+                worker_process.join(timeout=1)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
 
     def run_tts(
         self,
@@ -920,6 +1106,9 @@ class Api:
         output_dir: str | None = None,
     ):
         return tts.generate_speech(text, voice, speed, pitch, output_dir)
+
+    def get_tts_voices(self, force_refresh: bool = False):
+        return tts.list_voices(force_refresh)
 
     def start_voice_generation_job(
         self,
@@ -1077,6 +1266,7 @@ class Api:
         desired_image_count_min: int | None = None,
         desired_image_count_max: int | None = None,
         output_language: str | None = None,
+        additional_description: str | None = None,
         parallelism: int = 2,
     ):
         try:
@@ -1091,6 +1281,7 @@ class Api:
                     "tempDir": None,
                     "aspectRatio": aspect_ratio,
                     "outputLanguage": output_language,
+                    "additionalDescription": additional_description,
                     "parallelism": max(1, int(parallelism or 1)),
                     "activeWorkers": 0,
                     "items": {},
@@ -1107,6 +1298,7 @@ class Api:
                     desired_image_count_min,
                     desired_image_count_max,
                     output_language,
+                    additional_description,
                     max(1, int(parallelism or 1)),
                 ),
                 daemon=True,
@@ -1247,9 +1439,16 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
-    def rewrite_captions(self, script_text: str, caption_srt: str):
+    def rewrite_captions(
+        self,
+        script_text: str,
+        caption_srt: str,
+        additional_prompt: str | None = None,
+    ):
         try:
-            return ai_search.rewrite_captions(script_text, caption_srt)
+            return ai_search.rewrite_captions(
+                script_text, caption_srt, additional_prompt
+            )
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 

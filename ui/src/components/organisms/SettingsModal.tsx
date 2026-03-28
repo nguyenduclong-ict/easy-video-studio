@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Layout, Monitor, Plus, Settings2, Square } from "lucide-react";
-import { Button, ModalFrame, Select, TabButton } from "../atoms";
+import { Button, Input, ModalFrame, Select, TabButton } from "../atoms";
 import {
   FeatureMappingRow,
   ProviderSelectRow,
@@ -272,25 +272,21 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="space-y-4">
               {renderFeatureMappingRow("imageSummary")}
               {renderFeatureMappingRow("imageGeneration")}
-              <label className="flex flex-col gap-1 text-[10px] text-slate-300">
-                <span className="font-black uppercase tracking-widest text-slate-500">
-                  {t("Parallel Jobs")}
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={8}
-                  value={aiGenConfig.imageParallelism}
-                  onChange={(e) =>
-                    setAiGenConfig((prev) => ({
-                      ...prev,
-                      imageParallelism:
-                        Number.parseInt(e.target.value || "1", 10) || 1,
-                    }))
-                  }
-                  className="h-9 rounded-xl border border-slate-800 bg-slate-950 px-3 text-[11px] text-white outline-none focus:border-pink-500/40"
-                />
-              </label>
+              <Input
+                label={t("Parallel Jobs")}
+                type="number"
+                min={1}
+                max={8}
+                value={aiGenConfig.imageParallelism}
+                onChange={(e) =>
+                  setAiGenConfig((prev) => ({
+                    ...prev,
+                    imageParallelism:
+                      Number.parseInt(e.target.value || "1", 10) || 1,
+                  }))
+                }
+                className="h-9 rounded-xl border-pink-500/40 bg-slate-950 text-[11px] text-white focus:border-pink-500/40"
+              />
             </div>
           </SettingsSection>
 

@@ -122,8 +122,8 @@ const LibraryAssetCard: React.FC<LibraryAssetCardProps> = ({
           </div>
         ) : null}
       </div>
-      <div className="absolute bottom-0 left-0 right-0 p-1 bg-slate-950/85 backdrop-blur-md border-t border-slate-800 text-center">
-        <p className="text-[6px] font-bold truncate text-slate-300 uppercase">
+      <div className="absolute bottom-0 left-0 right-0 px-1 bg-slate-950/85 backdrop-blur-md border-t border-slate-800 text-center">
+        <p className="text-[6px] font-bold truncate text-slate-300">
           {String(item.name ?? "")}
         </p>
       </div>

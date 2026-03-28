@@ -29,15 +29,17 @@ def main() -> int:
     print("[DEV] Starting Easy Video Studio development environment...")
     print("[DEV] Starting Vite frontend server...")
 
+    fe_dev_command = "npm run start" if "--no-watch" in sys.argv else "npm run dev"
+
     vite_process = subprocess.Popen(
-        "npm run dev",
+        fe_dev_command,
         cwd=UI_DIR,
         shell=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-        if sys.platform == "win32"
-        else 0,
+        creationflags=(
+            subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+        ),
     )
 
     print("[DEV] Waiting for Vite to be ready...")

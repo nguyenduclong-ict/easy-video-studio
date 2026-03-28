@@ -13,5 +13,6 @@ export default defineConfig({
   server: {
     port: 5176,
     strictPort: true,
+    watch: process.env.DISABLE_WATCH ? { ignored: ["**/*"] } : {},
   },
 });

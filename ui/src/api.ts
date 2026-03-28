@@ -8,6 +8,7 @@ import type {
   ProjectElement,
   ProviderConfig,
   RecentProject,
+  TtsVoiceOption,
 } from "./types";
 
 interface SettingsPayload {
@@ -78,6 +79,14 @@ declare global {
           elements: string,
           config: string,
         ): Promise<{ success: boolean; path?: string; error?: string }>;
+        start_export_video_job(
+          elements: string,
+          config: string,
+        ): Promise<{ success: boolean; jobId?: string; error?: string }>;
+        cancel_export_video_job(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
         run_tts(
           text: string,
           voice: string,
@@ -89,6 +98,11 @@ declare global {
           path?: string;
           filename?: string;
           duration?: number;
+          error?: string;
+        }>;
+        get_tts_voices(forceRefresh?: boolean): Promise<{
+          success: boolean;
+          data?: TtsVoiceOption[];
           error?: string;
         }>;
         start_voice_generation_job(
@@ -145,6 +159,7 @@ declare global {
           desiredImageCountMin?: number | null,
           desiredImageCountMax?: number | null,
           outputLanguage?: string | null,
+          additionalDescription?: string | null,
           parallelism?: number,
         ): Promise<{
           success: boolean;
@@ -176,6 +191,7 @@ declare global {
         rewrite_captions(
           scriptText: string,
           captionSrt: string,
+          additionalPrompt?: string | null,
         ): Promise<{
           success: boolean;
           items?: AICaptionRewriteItem[];
@@ -208,6 +224,11 @@ declare global {
         get_media_duration(path: string): Promise<{
           success: boolean;
           duration?: number;
+          error?: string;
+        }>;
+        get_default_export_directory(): Promise<{
+          success: boolean;
+          path?: string;
           error?: string;
         }>;
         get_library_assets(): Promise<{
@@ -338,6 +359,9 @@ export const pyApi = {
   async getMediaDuration(path: string) {
     return await getBridgeApi().get_media_duration(path);
   },
+  async getDefaultExportDirectory() {
+    return await getBridgeApi().get_default_export_directory();
+  },
   async getLibraryAssets() {
     return await getBridgeApi().get_library_assets();
   },
@@ -440,6 +464,9 @@ export const pyApi = {
   ) {
     return await getBridgeApi().run_tts(text, voice, speed, pitch, outputDir);
   },
+  async getTtsVoices(forceRefresh = false) {
+    return await getBridgeApi().get_tts_voices(forceRefresh);
+  },
   async startVoiceGenerationJob(
     text: string,
     voice: string,
@@ -493,6 +520,15 @@ export const pyApi = {
       JSON.stringify(config),
     );
   },
+  async startExportVideoJob(project: Project, config: Record<string, unknown>) {
+    return await getBridgeApi().start_export_video_job(
+      JSON.stringify(project),
+      JSON.stringify(config),
+    );
+  },
+  async cancelExportVideoJob(jobId: string) {
+    return await getBridgeApi().cancel_export_video_job(jobId);
+  },
   async getSettings() {
     const api = getBridgeApi() as unknown as {
       get_settings?: () => Promise<SettingsResponse>;
@@ -519,6 +555,7 @@ export const pyApi = {
     desiredImageCountMin?: number | null,
     desiredImageCountMax?: number | null,
     outputLanguage?: string | null,
+    additionalDescription?: string | null,
     parallelism?: number,
   ) {
     return await getBridgeApi().start_image_generation(
@@ -528,6 +565,7 @@ export const pyApi = {
       desiredImageCountMin,
       desiredImageCountMax,
       outputLanguage,
+      additionalDescription,
       parallelism,
     );
   },
@@ -543,8 +581,16 @@ export const pyApi = {
   async cleanupImageGeneration(jobId: string) {
     return await getBridgeApi().cleanup_image_generation(jobId);
   },
-  async rewriteCaptions(scriptText: string, captionSrt: string) {
-    return await getBridgeApi().rewrite_captions(scriptText, captionSrt);
+  async rewriteCaptions(
+    scriptText: string,
+    captionSrt: string,
+    additionalPrompt?: string | null,
+  ) {
+    return await getBridgeApi().rewrite_captions(
+      scriptText,
+      captionSrt,
+      additionalPrompt,
+    );
   },
   async downloadSuggestedAssets(items: AISuggestion[], project: Project) {
     return await getBridgeApi().download_suggested_assets(

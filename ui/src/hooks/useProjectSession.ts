@@ -2,8 +2,59 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pyApi } from "../api";
 import { generateId } from "../constants";
 import { useI18n } from "../i18n";
-import type { Project, RecentProject } from "../types";
+import type {
+  ExportSettings,
+  Project,
+  ProjectUpdateOptions,
+  RecentProject,
+} from "../types";
 import { normalizeProjectTimeline } from "../utils/timeline";
+
+function getDefaultResolution(
+  aspectRatio: string,
+): ExportSettings["resolution"] {
+  switch (aspectRatio) {
+    case "16:9":
+      return "1920x1080";
+    case "1:1":
+      return "1080x1080";
+    case "4:5":
+      return "1080x1350";
+    case "9:16":
+    default:
+      return "1080x1920";
+  }
+}
+
+function buildDefaultExportSettings(
+  aspectRatio: string,
+  projectName?: string,
+  outputDirectory = "",
+): ExportSettings {
+  return {
+    audioBitrate: "192k",
+    codec: "h264",
+    fileName: projectName?.trim() || "export",
+    fps: 30,
+    format: "mp4",
+    includeAudio: true,
+    outputDirectory,
+    quality: "balanced",
+    resolution: getDefaultResolution(aspectRatio),
+  };
+}
+
+function getDirectoryPath(filePath: string) {
+  const normalized = filePath.replace(/\\/g, "/");
+  const lastSlashIndex = normalized.lastIndexOf("/");
+  return lastSlashIndex >= 0 ? normalized.slice(0, lastSlashIndex) : normalized;
+}
+
+function cloneProjectSnapshot(project: Project) {
+  return JSON.parse(JSON.stringify(project)) as Project;
+}
+
+const MAX_PROJECT_HISTORY_ENTRIES = 100;
 
 export function useProjectSession() {
   const { t } = useI18n();
@@ -18,8 +69,32 @@ export function useProjectSession() {
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [isRendering, setIsRendering] = useState(false);
+  const [isCancellingExport, setIsCancellingExport] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(
+    buildDefaultExportSettings("9:16"),
+  );
+  const [exportProgress, setExportProgress] = useState<{
+    message: string;
+    percent: number;
+    stage: string;
+  } | null>(null);
+  const [exportResult, setExportResult] = useState<{
+    isOpen: boolean;
+    message: string;
+    path: string | null;
+    tone: "success" | "error";
+  } | null>(null);
 
   const autoSaveSnapshotRef = useRef("");
+  const projectHistoryPastRef = useRef<Project[]>([]);
+  const projectHistoryFutureRef = useRef<Project[]>([]);
+  const lastExportProjectIdRef = useRef<string | null>(null);
+  const defaultExportDirectoryRef = useRef("");
+  const exportJobIdRef = useRef<string | null>(null);
+  const pendingCancelExportRef = useRef(false);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   const generateTrackId = useCallback(() => generateId("track"), []);
 
@@ -27,6 +102,34 @@ export function useProjectSession() {
     (nextProject: Project) =>
       normalizeProjectTimeline(nextProject, generateTrackId),
     [generateTrackId],
+  );
+
+  const syncHistoryFlags = useCallback(() => {
+    setCanUndo(projectHistoryPastRef.current.length > 0);
+    setCanRedo(projectHistoryFutureRef.current.length > 0);
+  }, []);
+
+  const resetProjectHistory = useCallback(() => {
+    projectHistoryPastRef.current = [];
+    projectHistoryFutureRef.current = [];
+    syncHistoryFlags();
+  }, [syncHistoryFlags]);
+
+  const setProjectState = useCallback(
+    (
+      value: Project | null | ((prev: Project | null) => Project | null),
+      options?: { resetHistory?: boolean },
+    ) => {
+      setProject((prev) =>
+        typeof value === "function"
+          ? (value as (prev: Project | null) => Project | null)(prev)
+          : value,
+      );
+      if (options?.resetHistory ?? true) {
+        resetProjectHistory();
+      }
+    },
+    [resetProjectHistory],
   );
 
   const timelineTracks = useMemo(
@@ -51,13 +154,74 @@ export function useProjectSession() {
   }, [duration, project?.elements]);
 
   const applyProjectUpdate = useCallback(
-    (updater: (prev: Project) => Project) => {
-      setProject((prev) =>
-        prev ? normalizeProjectState(updater(prev)) : null,
-      );
+    (updater: (prev: Project) => Project, options?: ProjectUpdateOptions) => {
+      setProject((prev) => {
+        if (!prev) {
+          return null;
+        }
+        const normalizedNext = normalizeProjectState(updater(prev));
+        if (options?.history === "push") {
+          const previousSnapshot = cloneProjectSnapshot(prev);
+          const nextSnapshot = JSON.stringify(normalizedNext);
+          if (JSON.stringify(previousSnapshot) !== nextSnapshot) {
+            projectHistoryPastRef.current = [
+              ...projectHistoryPastRef.current.slice(
+                -(MAX_PROJECT_HISTORY_ENTRIES - 1),
+              ),
+              previousSnapshot,
+            ];
+            projectHistoryFutureRef.current = [];
+            syncHistoryFlags();
+          }
+        }
+        return normalizedNext;
+      });
     },
-    [normalizeProjectState],
+    [normalizeProjectState, syncHistoryFlags],
   );
+
+  const undoProjectChange = useCallback(() => {
+    setProject((prev) => {
+      if (!prev || projectHistoryPastRef.current.length === 0) {
+        return prev;
+      }
+      const previous = projectHistoryPastRef.current.at(-1);
+      if (!previous) {
+        return prev;
+      }
+      projectHistoryPastRef.current = projectHistoryPastRef.current.slice(
+        0,
+        -1,
+      );
+      projectHistoryFutureRef.current = [
+        cloneProjectSnapshot(prev),
+        ...projectHistoryFutureRef.current,
+      ].slice(0, MAX_PROJECT_HISTORY_ENTRIES);
+      syncHistoryFlags();
+      return normalizeProjectState(previous);
+    });
+  }, [normalizeProjectState, syncHistoryFlags]);
+
+  const redoProjectChange = useCallback(() => {
+    setProject((prev) => {
+      if (!prev || projectHistoryFutureRef.current.length === 0) {
+        return prev;
+      }
+      const [next, ...remainingFuture] = projectHistoryFutureRef.current;
+      if (!next) {
+        return prev;
+      }
+      projectHistoryFutureRef.current = remainingFuture;
+      projectHistoryPastRef.current = [
+        ...projectHistoryPastRef.current.slice(
+          -(MAX_PROJECT_HISTORY_ENTRIES - 1),
+        ),
+        cloneProjectSnapshot(prev),
+      ];
+      syncHistoryFlags();
+      return normalizeProjectState(next);
+    });
+  }, [normalizeProjectState, syncHistoryFlags]);
 
   const refreshRecentProjects = useCallback(async () => {
     try {
@@ -114,10 +278,183 @@ export function useProjectSession() {
   }, [refreshRecentProjects]);
 
   useEffect(() => {
+    const onExportStarted = () => {
+      setIsRendering(true);
+      setExportProgress({
+        stage: "preparing",
+        message: t("Preparing export..."),
+        percent: 0,
+      });
+    };
+
+    const onExportProgress = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      setExportProgress({
+        stage: typeof detail?.stage === "string" ? detail.stage : "rendering",
+        message:
+          typeof detail?.message === "string"
+            ? detail.message
+            : t("Rendering video..."),
+        percent: typeof detail?.percent === "number" ? detail.percent : 0,
+      });
+    };
+
+    const onExportCompleted = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      exportJobIdRef.current = null;
+      pendingCancelExportRef.current = false;
+      setIsCancellingExport(false);
+      setIsRendering(false);
+      setIsExportModalOpen(false);
+      setExportProgress({
+        stage: "completed",
+        message:
+          typeof detail?.message === "string"
+            ? detail.message
+            : t("Export complete"),
+        percent: 100,
+      });
+      setExportResult({
+        isOpen: true,
+        message: t("Exported video to: {{path}}", {
+          path: typeof detail?.path === "string" ? detail.path : "",
+        }),
+        path: typeof detail?.path === "string" ? detail.path : null,
+        tone: "success",
+      });
+    };
+
+    const onExportFailed = (event: Event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      exportJobIdRef.current = null;
+      pendingCancelExportRef.current = false;
+      setIsCancellingExport(false);
+      setIsRendering(false);
+      setIsExportModalOpen(false);
+      setExportProgress({
+        stage: "failed",
+        message:
+          typeof detail?.message === "string"
+            ? detail.message
+            : t("Export failed"),
+        percent: 0,
+      });
+      setExportResult({
+        isOpen: true,
+        message: t("Export error: {{error}}", {
+          error:
+            typeof detail?.message === "string"
+              ? detail.message
+              : t("Export failed"),
+        }),
+        path: null,
+        tone: "error",
+      });
+    };
+
+    const onExportCancelled = () => {
+      exportJobIdRef.current = null;
+      pendingCancelExportRef.current = false;
+      setIsCancellingExport(false);
+      setIsRendering(false);
+      setIsExportModalOpen(false);
+      setExportProgress(null);
+    };
+
+    window.addEventListener(
+      "easy-video-editor:export-video-started",
+      onExportStarted,
+    );
+    window.addEventListener(
+      "easy-video-editor:export-video-progress",
+      onExportProgress,
+    );
+    window.addEventListener(
+      "easy-video-editor:export-video-completed",
+      onExportCompleted,
+    );
+    window.addEventListener(
+      "easy-video-editor:export-video-failed",
+      onExportFailed,
+    );
+    window.addEventListener(
+      "easy-video-editor:export-video-cancelled",
+      onExportCancelled,
+    );
+
+    return () => {
+      window.removeEventListener(
+        "easy-video-editor:export-video-started",
+        onExportStarted,
+      );
+      window.removeEventListener(
+        "easy-video-editor:export-video-progress",
+        onExportProgress,
+      );
+      window.removeEventListener(
+        "easy-video-editor:export-video-completed",
+        onExportCompleted,
+      );
+      window.removeEventListener(
+        "easy-video-editor:export-video-failed",
+        onExportFailed,
+      );
+      window.removeEventListener(
+        "easy-video-editor:export-video-cancelled",
+        onExportCancelled,
+      );
+    };
+  }, [t]);
+
+  useEffect(() => {
     if (!project) {
       void refreshRecentProjects();
     }
   }, [project, refreshRecentProjects]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const result = await pyApi.getDefaultExportDirectory();
+      const defaultExportDirectory = result.path ?? "";
+      if (!cancelled && result.success && defaultExportDirectory) {
+        defaultExportDirectoryRef.current = defaultExportDirectory;
+        setExportSettings((prev) =>
+          prev.outputDirectory === defaultExportDirectory
+            ? prev
+            : { ...prev, outputDirectory: defaultExportDirectory },
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!project) {
+      lastExportProjectIdRef.current = null;
+      setExportSettings(
+        buildDefaultExportSettings(
+          aspectRatio,
+          undefined,
+          defaultExportDirectoryRef.current,
+        ),
+      );
+      return;
+    }
+    if (lastExportProjectIdRef.current !== project.id) {
+      lastExportProjectIdRef.current = project.id;
+      setExportSettings(
+        buildDefaultExportSettings(
+          project.aspectRatio ?? aspectRatio,
+          project.name,
+          defaultExportDirectoryRef.current,
+        ),
+      );
+    }
+  }, [aspectRatio, project]);
 
   useEffect(() => {
     if (!project?.path) return;
@@ -163,7 +500,7 @@ export function useProjectSession() {
         return;
       }
       const normalizedProject = normalizeProjectState(res.data);
-      setProject(normalizedProject);
+      setProjectState(normalizedProject, { resetHistory: true });
       setAspectRatio(normalizedProject.aspectRatio ?? newProjectRatio);
       if (res.recentEntry) {
         setRecentProjects((prev) => [
@@ -190,14 +527,14 @@ export function useProjectSession() {
       return;
     }
     const normalizedProject = normalizeProjectState(res.data);
-    setProject(normalizedProject);
+    setProjectState(normalizedProject, { resetHistory: true });
     setAspectRatio(normalizedProject.aspectRatio ?? "9:16");
     await refreshRecentProjects();
   }
 
   function closeProject() {
     setIsProjectMenuOpen(false);
-    setProject(null);
+    setProjectState(null, { resetHistory: true });
     void refreshRecentProjects();
   }
 
@@ -227,7 +564,7 @@ export function useProjectSession() {
     const res = await pyApi.loadProject();
     if (res?.success && res.data) {
       const normalizedProject = normalizeProjectState(res.data);
-      setProject(normalizedProject);
+      setProjectState(normalizedProject, { resetHistory: true });
       setAspectRatio(normalizedProject.aspectRatio ?? "9:16");
       await refreshRecentProjects();
     } else if (res?.error && res.error !== "Cancelled") {
@@ -235,32 +572,135 @@ export function useProjectSession() {
     }
   }
 
-  async function handleExportVideo() {
+  function handleExportVideo() {
     if (!project) return;
     setIsProjectMenuOpen(false);
+    setIsExportModalOpen(true);
+  }
+
+  async function confirmExportVideo() {
+    if (!project) return;
     setIsRendering(true);
+    setIsCancellingExport(false);
+    pendingCancelExportRef.current = false;
+    setExportResult(null);
+    setExportProgress({
+      stage: "preparing",
+      message: t("Preparing export..."),
+      percent: 0,
+    });
     try {
-      const res = await pyApi.exportVideo(project, {
-        targetDuration: duration,
+      const res = await pyApi.startExportVideoJob(project, {
+        ...exportSettings,
         aspectRatio,
+        targetDuration: playbackEnd,
       });
       if (res?.success) {
-        alert(t("Exported video to: {{path}}", { path: res.path ?? "" }));
+        exportJobIdRef.current =
+          typeof res.jobId === "string" ? res.jobId : null;
+        if (exportJobIdRef.current && pendingCancelExportRef.current) {
+          const cancelRes = await pyApi.cancelExportVideoJob(
+            exportJobIdRef.current,
+          );
+          if (!cancelRes?.success) {
+            pendingCancelExportRef.current = false;
+            setIsCancellingExport(false);
+            setExportResult({
+              isOpen: true,
+              message: t("Export error: {{error}}", {
+                error: cancelRes?.error ?? "",
+              }),
+              path: null,
+              tone: "error",
+            });
+          }
+        }
       } else {
-        alert(t("Export error: {{error}}", { error: res?.error ?? "" }));
+        exportJobIdRef.current = null;
+        pendingCancelExportRef.current = false;
+        setIsRendering(false);
+        setIsExportModalOpen(false);
+        setExportResult({
+          isOpen: true,
+          message: t("Export error: {{error}}", { error: res?.error ?? "" }),
+          path: null,
+          tone: "error",
+        });
       }
     } catch (err) {
-      alert(t("Export error: {{error}}", { error: String(err) }));
-    } finally {
+      exportJobIdRef.current = null;
+      pendingCancelExportRef.current = false;
       setIsRendering(false);
+      setIsExportModalOpen(false);
+      setExportResult({
+        isOpen: true,
+        message: t("Export error: {{error}}", { error: String(err) }),
+        path: null,
+        tone: "error",
+      });
     }
+  }
+
+  async function cancelExportVideo() {
+    const jobId = exportJobIdRef.current;
+    if (!isRendering) {
+      setIsExportModalOpen(false);
+      return;
+    }
+    setIsCancellingExport(true);
+    setExportProgress((prev) => ({
+      stage: "cancelling",
+      message: t("Cancelling export..."),
+      percent: prev?.percent ?? 0,
+    }));
+    if (!jobId) {
+      pendingCancelExportRef.current = true;
+      return;
+    }
+    const res = await pyApi.cancelExportVideoJob(jobId);
+    if (!res?.success) {
+      setIsCancellingExport(false);
+      setExportResult({
+        isOpen: true,
+        message: t("Export error: {{error}}", { error: res?.error ?? "" }),
+        path: null,
+        tone: "error",
+      });
+    }
+  }
+
+  function closeExportResult() {
+    setExportResult((prev) => (prev ? { ...prev, isOpen: false } : null));
+  }
+
+  async function openExportResultFolder() {
+    if (!exportResult?.path) {
+      return;
+    }
+    const outputDir = getDirectoryPath(exportResult.path);
+    const openFolderRes = await pyApi.openFolder(outputDir);
+    if (!openFolderRes.success) {
+      setExportResult({
+        isOpen: true,
+        message:
+          openFolderRes.error ?? t("Could not open the exported video folder."),
+        path: exportResult.path,
+        tone: "error",
+      });
+      return;
+    }
+    closeExportResult();
   }
 
   return {
     applyProjectUpdate,
     aspectRatio,
+    canRedo,
+    canUndo,
+    closeExportResult,
     closeProject,
     duration,
+    cancelExportVideo,
     generateTrackId,
     handleBrowseProjectDirectory,
     handleExportVideo,
@@ -269,6 +709,8 @@ export function useProjectSession() {
     handleSaveProject,
     handleStartNewProject,
     isCreatingProject,
+    isCancellingExport,
+    isExportModalOpen,
     isNewProjectModalOpen,
     isProjectMenuOpen,
     isRendering,
@@ -276,17 +718,27 @@ export function useProjectSession() {
     newProjectPath,
     newProjectRatio,
     openRecentProject,
+    confirmExportVideo,
+    exportSettings,
+    exportProgress,
+    exportResult,
+    openExportResultFolder,
     playbackEnd,
     project,
+    redoProjectChange,
     recentProjects,
+    resetProjectHistory,
     saveStatus,
     setAspectRatio,
+    setExportSettings,
+    setIsExportModalOpen,
     setIsNewProjectModalOpen,
     setIsProjectMenuOpen,
     setNewProjectName,
     setNewProjectPath,
     setNewProjectRatio,
-    setProject,
+    setProject: setProjectState,
     timelineTracks,
+    undoProjectChange,
   };
 }

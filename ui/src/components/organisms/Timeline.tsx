@@ -60,8 +60,12 @@ interface TimelineProps {
   onToggleTrackEnabled: (trackId: string) => void;
   onClipDragOver: (e: React.DragEvent, element: ProjectElement) => void;
   onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
+  onRedo: () => void;
   onRemoveSelected: () => void;
   onSplitSelected: () => void;
+  onTrimLeft: () => void;
+  onTrimRight: () => void;
+  onUndo: () => void;
 }
 
 function getTimelineClipMetrics(item: ProjectElement) {
@@ -328,14 +332,20 @@ const Timeline: React.FC<TimelineProps> = ({
   onToggleTrackEnabled,
   onClipDragOver,
   onClipDrop,
+  onRedo,
   onRemoveSelected,
   onSplitSelected,
+  onTrimLeft,
+  onTrimRight,
+  onUndo,
 }) => {
   const project = useProjectSessionStore((state) => state.project);
   const timelineTracks = useProjectSessionStore(
     (state) => state.timelineTracks,
   );
   const duration = useProjectSessionStore((state) => state.duration);
+  const canRedo = useProjectSessionStore((state) => state.canRedo);
+  const canUndo = useProjectSessionStore((state) => state.canUndo);
   const currentTime = usePlaybackStore((state) => state.currentTime);
   const selectedIds = useTimelineEditorStore((state) => state.selectedIds);
   const selectionBox = useTimelineEditorStore((state) => state.selectionBox);
@@ -353,6 +363,10 @@ const Timeline: React.FC<TimelineProps> = ({
     selectedIds.includes(element.id),
   );
   const canSplitSelected = selectedElements.some(
+    (element) =>
+      currentTime > element.start + 0.001 && currentTime < element.end - 0.001,
+  );
+  const canTrimSelected = selectedElements.some(
     (element) =>
       currentTime > element.start + 0.001 && currentTime < element.end - 0.001,
   );
@@ -401,10 +415,17 @@ const Timeline: React.FC<TimelineProps> = ({
   return (
     <div className="relative h-64 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
       <TimelineToolbar
+        canRedo={canRedo}
         hasSelection={selectedIds.length > 0}
+        canTrimSelected={canTrimSelected}
+        canUndo={canUndo}
+        onRedo={onRedo}
         canSplitSelected={canSplitSelected}
-        onSplitSelected={onSplitSelected}
         onRemoveSelected={onRemoveSelected}
+        onSplitSelected={onSplitSelected}
+        onTrimLeft={onTrimLeft}
+        onTrimRight={onTrimRight}
+        onUndo={onUndo}
       />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <TimelineSidebarRows

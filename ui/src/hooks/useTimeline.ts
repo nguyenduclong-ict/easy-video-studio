@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Project, ProjectElement, TimelineTrack } from "../types/index";
+import type {
+  Project,
+  ProjectElement,
+  ProjectUpdateOptions,
+  TimelineTrack,
+} from "../types/index";
 import { PIXELS_PER_SECOND } from "../constants";
 import type { SnapGuideState } from "./aiStudio/appShared";
-import {
-  getElementTrackKind,
-  normalizeProjectTimeline,
-} from "../utils/timeline";
+import { getElementTrackKind } from "../utils/timeline";
 import { computeTimelineSnap } from "../utils/timelineSnap";
 
 interface InteractionState {
@@ -35,6 +37,10 @@ interface DragPreview {
 }
 
 interface UseTimelineOptions {
+  applyProjectUpdate: (
+    updater: (prev: Project) => Project,
+    options?: ProjectUpdateOptions,
+  ) => void;
   project: Project | null;
   timelineTracks: TimelineTrack[];
   currentTime: number;
@@ -46,15 +52,14 @@ interface UseTimelineOptions {
   setDraftElements: React.Dispatch<
     React.SetStateAction<ProjectElement[] | null>
   >;
-  setProject: React.Dispatch<React.SetStateAction<Project | null>>;
   setActiveInteraction: (v: string | null) => void;
   setDragPreview: React.Dispatch<React.SetStateAction<DragPreview | null>>;
   draftElement: ProjectElement | null;
   draftElements: ProjectElement[] | null;
-  generateTrackId: () => string;
 }
 
 export function useTimeline({
+  applyProjectUpdate,
   project,
   timelineTracks,
   currentTime,
@@ -64,12 +69,10 @@ export function useTimeline({
   setSelectedIds,
   setDraftElement,
   setDraftElements,
-  setProject,
   setActiveInteraction,
   setDragPreview,
   draftElement,
   draftElements,
-  generateTrackId,
 }: UseTimelineOptions) {
   const MIN_ELEMENT_DURATION = 0.2;
   const interactionRef = useRef<InteractionState | null>(null);
@@ -583,28 +586,26 @@ export function useTimeline({
       }
       if (interactionRef.current?.id && draftElement) {
         const { id, type } = interactionRef.current;
-        setProject((prev) => {
-          if (!prev) {
-            return null;
-          }
-          if (type === "move" && draftElements && draftElements.length > 0) {
-            const draftMap = new Map(
-              draftElements.map((element) => [element.id, element] as const),
-            );
-            const updated = {
+        applyProjectUpdate(
+          (prev) => {
+            if (type === "move" && draftElements && draftElements.length > 0) {
+              const draftMap = new Map(
+                draftElements.map((element) => [element.id, element] as const),
+              );
+              return {
+                ...prev,
+                elements: prev.elements.map((el) => draftMap.get(el.id) ?? el),
+              };
+            }
+            return {
               ...prev,
-              elements: prev.elements.map((el) => draftMap.get(el.id) ?? el),
+              elements: prev.elements.map((el) =>
+                el.id === id ? draftElement : el,
+              ),
             };
-            return normalizeProjectTimeline(updated, generateTrackId);
-          }
-          const updated = {
-            ...prev,
-            elements: prev.elements.map((el) =>
-              el.id === id ? draftElement : el,
-            ),
-          };
-          return normalizeProjectTimeline(updated, generateTrackId);
-        });
+          },
+          { history: "push" },
+        );
       }
       interactionRef.current = null;
       isBoxSelecting.current = false;
@@ -623,6 +624,7 @@ export function useTimeline({
     };
   }, [
     currentTime,
+    applyProjectUpdate,
     project?.elements,
     draftElement,
     draftElements,
@@ -631,7 +633,6 @@ export function useTimeline({
     setDraftElement,
     setDraftElements,
     setDragPreview,
-    setProject,
     setSelectedIds,
     setSelectionBox,
     tracksContainerRef,
@@ -641,7 +642,6 @@ export function useTimeline({
     getMediaSourceDuration,
     isTrackValidForElement,
     isTrimmableMedia,
-    generateTrackId,
     normalizeTrimWindow,
   ]);
 

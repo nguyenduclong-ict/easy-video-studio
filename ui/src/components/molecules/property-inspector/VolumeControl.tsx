@@ -37,12 +37,22 @@ const VolumeControl: React.FC<VolumeControlProps> = ({
           </span>
         </div>
       </div>
-      <div className="w-full">
+      <div className="relative w-full">
+        <div
+          className="pointer-events-none absolute inset-y-0 left-2/3 flex -translate-x-1/2 items-center -mb-[6px] -ml-[3px]"
+          aria-hidden="true"
+        >
+          <span
+            className={`h-2 w-px ${
+              muted ? "bg-slate-700/70" : "bg-pink-400/90"
+            }`}
+          />
+        </div>
         <input
           type="range"
           spellCheck={false}
           min="0"
-          max="100"
+          max="150"
           value={value}
           disabled={muted}
           onChange={(e) => onChange(parseInt(e.target.value, 10))}

@@ -95,6 +95,6 @@ export function createTimelineElementFromAsset(
     trimStart: asset.kind === "audio" || asset.kind === "video" ? 0 : undefined,
     trimEnd:
       asset.kind === "audio" || asset.kind === "video" ? duration : undefined,
-    volume: asset.kind === "audio" ? 100 : undefined,
+    volume: asset.kind === "audio" || asset.kind === "video" ? 100 : undefined,
   };
 }

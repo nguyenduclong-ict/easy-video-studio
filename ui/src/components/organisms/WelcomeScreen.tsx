@@ -106,13 +106,13 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <button
                   key={proj.projectFilePath ?? proj.id}
                   onClick={() => onOpenRecent(proj)}
-                  className="group flex w-full items-center justify-between rounded-2xl border border-slate-800 bg-slate-900 p-4 text-white transition-all hover:bg-slate-800"
+                  className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-white transition-all hover:bg-slate-800"
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <div className="rounded-lg bg-slate-950 p-2 text-white transition-colors group-hover:text-blue-400">
                       <FileText size={20} />
                     </div>
-                    <div className="overflow-hidden text-left">
+                    <div className="min-w-0 flex-1 overflow-hidden text-left">
                       <p className="truncate text-sm font-bold text-white">
                         {proj.name}
                       </p>

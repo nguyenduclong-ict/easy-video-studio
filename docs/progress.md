@@ -1,6 +1,6 @@
 ﻿# EASY VIDEO STUDIO - Tiến Độ Triển Khai
 
-> **Ngày cập nhật:** 2026-03-26  
+> **Ngày cập nhật:** 2026-03-29  
 > **Mục đích:** Theo dõi trạng thái triển khai thực tế so với đặc tả trong `docs/spec.md`.
 
 ---
@@ -32,6 +32,7 @@
   - background wrap
   - color / font size / font family / text align
   - text effect `full` / `word-by-word`
+- Preview `word-by-word` của caption đã được ổn định bằng token renderer để giữ wrap/layout không bị nhảy giữa các frame.
 - UI tạo phụ đề cho phép chọn model STT giống luồng transcript.
 - AI Studio đã được refactor thành menu `AI` trên title bar, mỗi feature có modal riêng.
 - Context menu timeline, marquee select, script panel layout và điều kiện hiện nút split đã được sửa để ổn định hơn.
@@ -61,6 +62,7 @@
 ## 2. Known limitations
 
 - `render.py` chưa xử lý đầy đủ toàn bộ tổ hợp transition/effects/style như đặc tả lý tưởng.
+- Caption hiện chưa có text transition nâng cao theo token như fade/slide/pop từng từ.
 - Timeline snap hiện không có toggle magnet và chưa hỗ trợ group move phức tạp.
 - Transition theo phần tử đã thay transition track cũ, nên các preset nâng cao vẫn cần được hoàn thiện thêm ở renderer.
 - Chất lượng AI search vẫn phụ thuộc provider/model/API key và chất lượng nguồn URL bên ngoài.
@@ -71,7 +73,7 @@
 
 ## 3. Roadmap đề xuất (ngắn hạn)
 
-1. Hoàn thiện renderer cho transition/effect/caption style còn thiếu.
+1. Hoàn thiện renderer cho transition/effect/caption style còn thiếu, bao gồm text transition cho caption.
 2. Ổn định preview/playback để đồng nhất hơn với output render.
 3. Chuẩn hóa popup/modal và hệ interaction dùng chung trong UI.
 4. Chuẩn hóa logging + telemetry debug cho các luồng AI/preview/timeline.

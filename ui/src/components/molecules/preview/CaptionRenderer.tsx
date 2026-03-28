@@ -1,5 +1,9 @@
 import type { CSSProperties, RefObject } from "react";
 import type { ElementStyle } from "../../../types";
+import {
+  normalizeCaptionFontFamily,
+  resolveCaptionFontStack,
+} from "../../../utils/captionFonts";
 
 interface CaptionRendererProps {
   contentRef?: RefObject<HTMLDivElement | null>;
@@ -7,6 +11,56 @@ interface CaptionRendererProps {
   positionStyle: CSSProperties;
   text: string;
   style?: ElementStyle;
+  visibleWordCount?: number | null;
+}
+
+type CaptionToken =
+  | { type: "word"; value: string }
+  | { type: "space"; value: string }
+  | { type: "lineBreak"; value: string };
+
+function tokenizeCaptionText(text: string): CaptionToken[] {
+  const segments = text.match(/\r\n|\n|[^\S\r\n]+|\S+/g) ?? [text];
+  return segments.map((segment) => {
+    if (segment === "\r\n" || segment === "\n") {
+      return { type: "lineBreak", value: segment } satisfies CaptionToken;
+    }
+    if (/^[^\S\r\n]+$/.test(segment)) {
+      return { type: "space", value: segment } satisfies CaptionToken;
+    }
+    return { type: "word", value: segment } satisfies CaptionToken;
+  });
+}
+
+function renderWordByWordTokens(text: string, visibleWordCount: number | null) {
+  const tokens = tokenizeCaptionText(text);
+  if (visibleWordCount == null) {
+    return tokens.map((token, index) => {
+      if (token.type === "lineBreak") {
+        return <br key={`line-break-${index}`} />;
+      }
+      return <span key={`${token.type}-${index}`}>{token.value}</span>;
+    });
+  }
+
+  let wordIndex = 0;
+  return tokens.map((token, index) => {
+    if (token.type === "lineBreak") {
+      return <br key={`line-break-${index}`} />;
+    }
+    if (token.type === "space") {
+      return <span key={`space-${index}`}>{token.value}</span>;
+    }
+    wordIndex += 1;
+    return (
+      <span
+        key={`word-${index}`}
+        style={{ opacity: wordIndex > visibleWordCount ? 0 : 1 }}
+      >
+        {token.value}
+      </span>
+    );
+  });
 }
 
 function createOutlineTextShadow(color: string, width: number) {
@@ -65,6 +119,7 @@ export default function CaptionRenderer({
   positionStyle,
   text,
   style,
+  visibleWordCount,
 }: CaptionRendererProps) {
   const resolvedLayout =
     layout != null &&
@@ -101,8 +156,10 @@ export default function CaptionRenderer({
 
   const contentStyle: CSSProperties = {
     color: style?.color ?? "#FFFFFF",
-    fontFamily: style?.fontFamily ?? "Arial",
+    fontFamily: resolveCaptionFontStack(style?.fontFamily),
     fontSize: `${style?.fontSize ?? 11}px`,
+    fontStyle: style?.fontStyle ?? "normal",
+    fontWeight: style?.fontWeight ?? 400,
     textAlign: style?.textAlign ?? "center",
     textShadow,
     whiteSpace: wrapText ? "normal" : "nowrap",
@@ -128,6 +185,7 @@ export default function CaptionRenderer({
     lineHeight: 1.625,
     padding: `${paddingY}px ${paddingX}px`,
   };
+  const renderedText = renderWordByWordTokens(text, visibleWordCount ?? null);
 
   if (hasLayout) {
     return (
@@ -141,15 +199,18 @@ export default function CaptionRenderer({
               <div
                 style={{
                   ...contentStyle,
+                  fontFamily: resolveCaptionFontStack(
+                    normalizeCaptionFontFamily(style?.fontFamily),
+                  ),
                   maxWidth: "100%",
                   overflowWrap: "anywhere",
                 }}
               >
-                <span style={lineCloneStyle}>{text}</span>
+                <span style={lineCloneStyle}>{renderedText}</span>
               </div>
             ) : (
               <span className="block h-full w-full" style={boxStyle}>
-                {text}
+                {renderedText}
               </span>
             )}
           </div>
@@ -173,11 +234,11 @@ export default function CaptionRenderer({
               lineHeight: 1.625,
             }}
           >
-            <span style={lineCloneStyle}>{text}</span>
+            <span style={lineCloneStyle}>{renderedText}</span>
           </div>
         ) : (
           <span className="inline-block" style={boxStyle}>
-            {text}
+            {renderedText}
           </span>
         )}
       </div>

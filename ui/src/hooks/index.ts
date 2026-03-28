@@ -7,3 +7,4 @@ export * from "./useProjectSession";
 export * from "./useTimeline";
 export * from "./useTimelineViewportController";
 export * from "./useTimelineDnd";
+export * from "./useTimelineKeyboardShortcuts";

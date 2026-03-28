@@ -11,6 +11,10 @@ export interface CaptionParams {
   model: string;
 }
 
+export interface CaptionRewriteConfig {
+  additionalPrompt: string;
+}
+
 export interface AiGenConfig {
   targetDuration: number;
   desiredImageCountEnabled: boolean;
@@ -18,11 +22,16 @@ export interface AiGenConfig {
   desiredImageCountMax: number;
   imageParallelism: number;
   outputLanguage: string;
+  additionalDescription: string;
 }
 
 export interface EditorLayoutSettings {
   sidebarWidth: number;
   inspectorWidth: number;
+}
+
+export interface ExportDefaults {
+  outputDirectory: string;
 }
 
 export type UiLanguage = "en" | "vi";
@@ -82,6 +91,10 @@ export const defaultCaptionParams: CaptionParams = {
   model: "small",
 };
 
+export const defaultCaptionRewriteConfig: CaptionRewriteConfig = {
+  additionalPrompt: "",
+};
+
 export const defaultAiGenConfig: AiGenConfig = {
   targetDuration: 30,
   desiredImageCountEnabled: false,
@@ -89,6 +102,7 @@ export const defaultAiGenConfig: AiGenConfig = {
   desiredImageCountMax: 8,
   imageParallelism: 2,
   outputLanguage: "",
+  additionalDescription: "",
 };
 
 export const defaultEditorLayout: EditorLayoutSettings = {
@@ -97,6 +111,9 @@ export const defaultEditorLayout: EditorLayoutSettings = {
 };
 
 export const defaultUiLanguage: UiLanguage = "en";
+export const defaultExportDefaults: ExportDefaults = {
+  outputDirectory: "",
+};
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object"
@@ -109,7 +126,9 @@ export function parseAiDefaults(rawDefaults: unknown) {
   const caption = asRecord(defaults?.caption);
   const whisper = asRecord(defaults?.whisper);
   const imageSearch = asRecord(defaults?.imageSearch);
+  const captionRewrite = asRecord(defaults?.captionRewrite);
   const editorLayout = asRecord(defaults?.editorLayout);
+  const exportDefaults = asRecord(defaults?.export);
   const ui = asRecord(defaults?.ui);
   const rawDesiredImageCount =
     typeof imageSearch?.desiredImageCount === "number" &&
@@ -156,6 +175,12 @@ export function parseAiDefaults(rawDefaults: unknown) {
             ? whisper.model
             : defaultCaptionParams.model,
     },
+    captionRewriteConfig: {
+      additionalPrompt:
+        typeof captionRewrite?.additionalPrompt === "string"
+          ? captionRewrite.additionalPrompt
+          : defaultCaptionRewriteConfig.additionalPrompt,
+    },
     aiGenConfig: {
       targetDuration:
         typeof imageSearch?.targetDuration === "number" &&
@@ -179,6 +204,10 @@ export function parseAiDefaults(rawDefaults: unknown) {
         typeof imageSearch?.outputLanguage === "string"
           ? imageSearch.outputLanguage
           : defaultAiGenConfig.outputLanguage,
+      additionalDescription:
+        typeof imageSearch?.additionalDescription === "string"
+          ? imageSearch.additionalDescription
+          : defaultAiGenConfig.additionalDescription,
     },
     editorLayout: {
       sidebarWidth:
@@ -193,6 +222,12 @@ export function parseAiDefaults(rawDefaults: unknown) {
         editorLayout.inspectorWidth > 0
           ? editorLayout.inspectorWidth
           : defaultEditorLayout.inspectorWidth,
+    },
+    exportDefaults: {
+      outputDirectory:
+        typeof exportDefaults?.outputDirectory === "string"
+          ? exportDefaults.outputDirectory
+          : defaultExportDefaults.outputDirectory,
     },
     uiLanguage: ui?.language === "vi" ? "vi" : defaultUiLanguage,
   };
