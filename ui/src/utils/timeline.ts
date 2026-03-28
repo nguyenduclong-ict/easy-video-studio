@@ -294,7 +294,7 @@ export function normalizeProjectTimeline(
   const usedTrackIds = new Set(
     elements.map((element) => element.trackId).filter(Boolean),
   );
-  const normalizedTracks = tracks.map((track) => {
+  const normalizedTracks: TimelineTrack[] = tracks.map((track) => {
     const assignedElement = elements.find(
       (element) => element.trackId === track.id,
     );

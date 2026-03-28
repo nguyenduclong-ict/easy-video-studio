@@ -15,7 +15,9 @@ import { useI18n } from "../../../i18n";
 interface LibraryAssetCardProps {
   item: Record<string, unknown>;
   kind: "image" | "video" | "audio" | "effect" | "transition";
+  isSelected?: boolean;
   previewSrc?: string;
+  onClick?: () => void;
   onDragStart: (e: React.DragEvent, item: Record<string, unknown>) => void;
   onDragEnd: () => void;
   onPreview?: () => void;
@@ -27,7 +29,9 @@ interface LibraryAssetCardProps {
 const LibraryAssetCard: React.FC<LibraryAssetCardProps> = ({
   item,
   kind,
+  isSelected = false,
   previewSrc,
+  onClick,
   onDragStart,
   onDragEnd,
   onPreview,
@@ -53,10 +57,15 @@ const LibraryAssetCard: React.FC<LibraryAssetCardProps> = ({
   return (
     <div
       draggable
+      onClick={onClick}
       onDragStart={(e) => onDragStart(e, item)}
       onDragEnd={onDragEnd}
       onContextMenu={onContextMenu}
-      className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden group hover:border-pink-500/50 transition-all relative shadow-lg aspect-square cursor-grab active:cursor-grabbing"
+      className={`bg-slate-900 border rounded-lg overflow-hidden group transition-all relative shadow-lg aspect-square cursor-grab active:cursor-grabbing ${
+        isSelected
+          ? "border-pink-500 ring-1 ring-pink-500/40"
+          : "border-slate-800 hover:border-pink-500/50"
+      }`}
     >
       <div className="w-full h-full bg-slate-800 flex items-center justify-center relative overflow-hidden">
         {isImageAsset ? (

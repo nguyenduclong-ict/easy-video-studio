@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import {
   ClipboardPenLine,
   FileAudio,
@@ -26,6 +26,7 @@ import type {
   AISuggestion,
 } from "../../types";
 import type { AiFeature } from "../../hooks/aiStudio/appShared";
+import { useI18n } from "../../i18n";
 import { toMediaSrc } from "../../utils/media";
 
 type ImageGenerationPhase =
@@ -131,45 +132,6 @@ const sttModelOptions = [
   { label: "large", value: "large" },
 ];
 
-const featureMeta: Record<
-  AiFeature,
-  {
-    icon: typeof Sparkles;
-    title: string;
-    width: string;
-  }
-> = {
-  extract: {
-    icon: FileAudio,
-    title:
-      "TÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ch kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n",
-    width: "w-[360px]",
-  },
-  caption: {
-    icon: MessageSquare,
-    title:
-      "TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â",
-    width: "w-[380px]",
-  },
-  image: {
-    icon: ImageIcon,
-    title: "TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh",
-    width: "w-[560px]",
-  },
-  voice: {
-    icon: Mic2,
-    title:
-      "TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o giÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âng ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âc",
-    width: "w-[420px]",
-  },
-  captionRewrite: {
-    icon: ClipboardPenLine,
-    title:
-      "ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°nh lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â",
-    width: "w-[560px]",
-  },
-};
-
 const AIStudioModal: React.FC<AIStudioModalProps> = ({
   activeFeature,
   onRequestClose,
@@ -227,6 +189,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   aiTaskError,
   voiceStatusMessage,
 }) => {
+  const { t } = useI18n();
   const [mediaServerInfo, setMediaServerInfo] = useState<{
     serverUrl: string;
     token: string;
@@ -250,6 +213,40 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
     };
   }, []);
 
+  const featureMeta: Record<
+    AiFeature,
+    {
+      icon: typeof Sparkles;
+      title: string;
+      width: string;
+    }
+  > = {
+    extract: {
+      icon: FileAudio,
+      title: t("Extract Script"),
+      width: "w-[360px]",
+    },
+    caption: {
+      icon: MessageSquare,
+      title: t("Generate Captions"),
+      width: "w-[380px]",
+    },
+    image: {
+      icon: ImageIcon,
+      title: t("Create Image"),
+      width: "w-[560px]",
+    },
+    voice: {
+      icon: Mic2,
+      title: t("Generate Voice-over"),
+      width: "w-[420px]",
+    },
+    captionRewrite: {
+      icon: ClipboardPenLine,
+      title: t("Rewrite Captions"),
+      width: "w-[560px]",
+    },
+  };
   const feature = activeFeature;
   const isOpen = feature !== null;
   const meta = feature ? featureMeta[feature] : null;
@@ -307,10 +304,10 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
       </div>
       <div className="flex items-center justify-between border-t border-slate-800 pt-2">
         <span className="text-[10px] text-slate-500">
-          {acceptedSuggestions.length}{" "}
-          ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-          chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân / {validSuggestions.length}{" "}
-          hÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£p lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡
+          {t("{{accepted}} selected / {{valid}} valid", {
+            accepted: acceptedSuggestions.length,
+            valid: validSuggestions.length,
+          })}
         </span>
         <Button
           variant="primary"
@@ -318,9 +315,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
           onClick={onImportSuggestions}
           disabled={acceptedSuggestions.length === 0}
         >
-          NhÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â­p ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
-          ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-          chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân
+          {t("Import selected images")}
         </Button>
       </div>
     </div>
@@ -346,23 +341,21 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         ) : null}
         {summaryFailedItems.length > 0 ? (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-100">
-            {`CÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³ ${summaryFailedItems.length} mÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´ tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£ ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh khÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â´ng hÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£p lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£ bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â qua.`}
+            {t("{{count}} invalid image descriptions were skipped.", {
+              count: summaryFailedItems.length,
+            })}
           </div>
         ) : null}
         <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2">
           <div className="space-y-1">
             <div className="text-[9px] font-black uppercase tracking-[0.2em] text-slate-500">
-              TiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿n trÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¬nh
-              tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
+              {t("Image generation progress")}
             </div>
             <div className="text-[11px] text-white">
-              HoÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â n thÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â nh {doneCount} /{" "}
-              {imageGenerationItems.length}
-              {failedCount > 0
-                ? ` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Âi ${failedCount}`
-                : ""}
+              {t("Completed")} {doneCount} / {imageGenerationItems.length}
+              {failedCount > 0 ? ` • ${t("errors")} ${failedCount}` : ""}
               {cancelledCount > 0
-                ? ` ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢ huÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â· ${cancelledCount}`
+                ? ` • ${t("cancelled")} ${cancelledCount}`
                 : ""}
             </div>
           </div>
@@ -372,8 +365,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             onClick={onCancelImageGeneration}
             disabled={!isImageGenerating || isCancellingImage}
           >
-            HÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â§y tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¥t
-            cÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£
+            {t("Cancel all")}
           </Button>
         </div>
         {isSummaryRunning || isCancellingImage ? (
@@ -382,8 +374,8 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               <LoaderCircle size={16} className="animate-spin text-pink-400" />
               <span>
                 {isCancellingImage
-                  ? "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang huÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â· tiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿n trÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¬nh hiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡n tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i..."
-                  : "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang phÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢n tÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â­ch kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€ Ã¢â‚¬â„¢ tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o danh sÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ch ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh..."}
+                  ? t("Cancelling current task...")
+                  : t("Analyzing the script to build the image list...")}
               </span>
             </div>
           </div>
@@ -403,7 +395,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                     size="sm"
                     onClick={() => onRetryImageItem(item.id)}
                   >
-                    TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i
+                    {t("Retry")}
                   </Button>
                 }
               />
@@ -431,13 +423,12 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                       }`}
                     >
                       {item.generationState === "queued"
-                        ? "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â"
+                        ? t("Queued")
                         : item.generationState === "generating"
-                          ? "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh"
+                          ? t("Generating image")
                           : item.generationState === "failed"
-                            ? (item.error ??
-                              "TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh thÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¥t bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i")
-                            : "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚ÂÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£ hÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â§y"}
+                            ? (item.error ?? t("Image generation failed"))
+                            : t("Cancelled")}
                     </div>
                     <Button
                       variant="secondary"
@@ -445,7 +436,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                       onClick={() => onRetryImageItem(item.id)}
                       disabled={item.generationState === "generating"}
                     >
-                      TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i
+                      {t("Retry")}
                     </Button>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -465,7 +456,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                           item.generationState !== "generating")
                       }
                     >
-                      HÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â§y
+                      {t("Cancel")}
                     </Button>
                   </div>
                 </div>
@@ -475,11 +466,10 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         </div>
         <div className="flex items-center justify-between border-t border-slate-800 pt-2">
           <span className="text-[10px] text-slate-500">
-            {acceptedSuggestions.length}{" "}
-            ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-            chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân / {completedImageItems.length}{" "}
-            ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
-            ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£ xong
+            {t("{{accepted}} selected / {{completed}} completed", {
+              accepted: acceptedSuggestions.length,
+              completed: completedImageItems.length,
+            })}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -488,9 +478,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               onClick={onAcceptAllSuggestions}
               disabled={completedImageItems.length === 0}
             >
-              ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¥p nhÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â­n
-              tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¥t cÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£
-              ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
+              {t("Accept all images")}
             </Button>
             <Button
               variant="primary"
@@ -500,9 +488,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 acceptedSuggestions.length === 0 || pendingCloseAfterCancel
               }
             >
-              NhÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â­p ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
-              ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-              chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân
+              {t("Import selected images")}
             </Button>
           </div>
         </div>
@@ -546,7 +532,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                     onCaptionRewriteStatusChange(item.id, "accepted")
                   }
                 >
-                  NhÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â­n
+                  {t("Accept")}
                 </Button>
                 <Button
                   variant={item.status === "rejected" ? "danger" : "secondary"}
@@ -555,7 +541,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                     onCaptionRewriteStatusChange(item.id, "rejected")
                   }
                 >
-                  BÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â
+                  {t("Reject")}
                 </Button>
               </div>
             </div>
@@ -564,10 +550,10 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
       </div>
       <div className="flex items-center justify-between border-t border-slate-800 pt-2">
         <span className="text-[10px] text-slate-500">
-          {acceptedCaptionRewriteItems.length}{" "}
-          ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-          chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân / {captionRewriteItems.length}{" "}
-          mÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥c
+          {t("{{accepted}} selected / {{total}} items", {
+            accepted: acceptedCaptionRewriteItems.length,
+            total: captionRewriteItems.length,
+          })}
         </span>
         <Button
           variant="primary"
@@ -575,8 +561,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
           onClick={onImportCaptionRewriteItems}
           disabled={acceptedCaptionRewriteItems.length === 0}
         >
-          TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o track caption
-          mÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âºi
+          {t("Create new caption track")}
         </Button>
       </div>
     </div>
@@ -606,7 +591,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "extract" ? (
           <PromptSection
             accentClass="border-l-blue-500 border-blue-500/30 shadow-sm"
-            title="TÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ch kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n"
+            title={t("Extract Script")}
             icon={<FileAudio size={14} className="text-blue-400" />}
             action={
               <Button
@@ -617,27 +602,24 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 }
                 disabled={!isExtractRunning && !extractSourcePath.trim()}
               >
-                {isExtractRunning
-                  ? "HuÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â·"
-                  : "ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡y"}
+                {isExtractRunning ? t("Cancel") : t("Run")}
               </Button>
             }
           >
             <div className="space-y-1">
               <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                File ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â§u
-                vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â o
+                {t("Input file")}
               </label>
               <div className="flex items-end gap-2">
                 <Input
                   value={extractSourceName || extractSourcePath}
-                  placeholder="ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân file video hoÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â·c audio nguÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œn"
+                  placeholder={t("Choose a source video or audio file")}
                   readOnly
                   disabled={isExtractRunning}
                 />
                 <IconButton
                   icon={FolderOpen}
-                  title="ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân file ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â§u vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â o"
+                  title={t("Choose input file")}
                   onClick={onSelectExtractSource}
                   disabled={isExtractRunning}
                   className="mb-[2px] shrink-0 border border-slate-800 bg-slate-950"
@@ -645,7 +627,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               </div>
             </div>
             <Select
-              label="Model STT"
+              label={t("STT model")}
               value={captionParams.model}
               onChange={(e) =>
                 setCaptionParams((prev) => ({ ...prev, model: e.target.value }))
@@ -659,7 +641,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   <LoaderCircle size={12} className="animate-spin" />
                   <span>
                     {extractStatusMessage ||
-                      "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang tÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¡ch kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â« file ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£ chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân..."}
+                      t("Extracting script from the selected file...")}
                   </span>
                 </div>
               </div>
@@ -670,7 +652,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "caption" ? (
           <PromptSection
             accentClass="border-l-blue-500 border-blue-500/30 shadow-sm"
-            title="TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â"
+            title={t("Generate Captions")}
             icon={<MessageSquare size={14} className="text-blue-400" />}
             action={
               <Button
@@ -679,17 +661,17 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 onClick={() => onAITask("caption")}
                 disabled={!isAudioSelected || isCaptionGenerating}
               >
-                ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡y
+                {t("Run")}
               </Button>
             }
           >
             {!isAudioSelected ? (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
-                Chọn đúng 1 audio clip để tạo phụ đề.
+                {t("Select exactly one audio clip to generate captions.")}
               </div>
             ) : null}
             <Select
-              label="Ngôn ngữ audio"
+              label={t("Audio language")}
               value={captionParams.language}
               disabled={isCaptionGenerating}
               onChange={(e) =>
@@ -700,8 +682,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               }
               options={[
                 {
-                  label:
-                    "TiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿ng ViÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡t (vi-VN)",
+                  label: t("Vietnamese (vi-VN)"),
                   value: "vi-VN",
                 },
                 { label: "English (en-US)", value: "en-US" },
@@ -710,7 +691,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               ]}
             />
             <Select
-              label="Model STT"
+              label={t("STT model")}
               value={captionParams.model}
               disabled={isCaptionGenerating}
               onChange={(e) =>
@@ -727,7 +708,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   <LoaderCircle size={12} className="animate-spin" />
                   <span>
                     {captionStatusMessage ||
-                      "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â« audio ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£ chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân..."}
+                      t("Generating captions from the selected audio...")}
                   </span>
                 </div>
               </div>
@@ -738,11 +719,11 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "image" ? (
           <PromptSection
             accentClass="border-l-purple-500/50"
-            title="TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh"
+            title={t("Create Image")}
             icon={<ImageIcon size={14} className="text-purple-400" />}
             action={
               <Button variant="ai" size="sm" onClick={() => onAITask("image")}>
-                TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o
+                {t("Create")}
               </Button>
             }
           >
@@ -750,18 +731,12 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-1">
                   <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                    GiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Âºi
-                    hÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡n
-                    sÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ lÃƒÆ’Ã¢â‚¬Â
-                    Ãƒâ€šÃ‚Â°ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£ng
-                    ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
+                    {t("Limit image count")}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    BÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â­t khi
-                    muÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“n gom
-                    nÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢i dung thÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â
-                    nh ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â­t ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh
-                    hÃƒÆ’Ã¢â‚¬Â Ãƒâ€šÃ‚Â¡n.
+                    {t(
+                      "Enable this when you want to condense the content into a target number of images.",
+                    )}
                   </div>
                 </div>
                 <button
@@ -797,10 +772,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="font-black uppercase tracking-widest text-slate-500">
-                    SÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ lÃƒÆ’Ã¢â‚¬Â
-                    Ãƒâ€šÃ‚Â°ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£ng
-                    ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh mong
-                    muÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“n
+                    {t("Desired image count")}
                   </span>
                   <span className="text-pink-300">
                     {aiGenConfig.desiredImageCountMin} -{" "}
@@ -810,12 +782,10 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[9px] text-slate-400">
                     <span>
-                      TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â«{" "}
-                      {aiGenConfig.desiredImageCountMin}
+                      {t("From")} {aiGenConfig.desiredImageCountMin}
                     </span>
                     <span>
-                      ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚ÂÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿n{" "}
-                      {aiGenConfig.desiredImageCountMax}
+                      {t("To")} {aiGenConfig.desiredImageCountMax}
                     </span>
                   </div>
                   <DualRangeSlider
@@ -857,7 +827,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               </div>
             </div>
             <Select
-              label="Ngôn ngữ output mô tả ảnh"
+              label={t("Image description output language")}
               value={aiGenConfig.outputLanguage}
               onChange={(e) =>
                 setAiGenConfig((prev) => ({
@@ -867,8 +837,8 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
               }
               disabled={isImageGenerating || isCancellingImage}
               options={[
-                { label: "Theo ngôn ngữ script", value: "" },
-                { label: "Tiếng Việt", value: "Vietnamese" },
+                { label: t("Follow script language"), value: "" },
+                { label: t("Vietnamese"), value: "Vietnamese" },
                 { label: "English", value: "English" },
                 { label: "Japanese", value: "Japanese" },
                 { label: "Chinese", value: "Chinese" },
@@ -876,7 +846,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             />
             {aiGenConfig.targetDuration < 0 ? (
               <Input
-                label="ThÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âi lÃƒÆ’Ã¢â‚¬Â Ãƒâ€šÃ‚Â°ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£ng mÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥c tiÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Âªu (s)"
+                label={t("Target duration (s)")}
                 type="number"
                 min={1}
                 value={aiGenConfig.targetDuration}
@@ -891,8 +861,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             ) : null}
             <div className="space-y-1">
               <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                KÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n
-                nguÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œn
+                {t("Source script")}
               </label>
               <textarea
                 value={imagePromptDraft}
@@ -907,7 +876,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "voice" ? (
           <PromptSection
             accentClass="border-l-green-500/50 shadow-sm"
-            title="TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o giÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âng ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âc"
+            title={t("Generate Voice-over")}
             icon={<Mic2 size={14} className="text-green-400" />}
             action={
               <Button
@@ -917,15 +886,13 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   isVoiceGenerating ? onCancelVoice() : onAITask("voice")
                 }
               >
-                {isVoiceGenerating
-                  ? "HuÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â·"
-                  : "TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o"}
+                {isVoiceGenerating ? t("Cancel") : t("Create")}
               </Button>
             }
           >
             <div className="grid grid-cols-2 gap-2">
               <Select
-                label="GiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âng ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âc"
+                label={t("Voice")}
                 value={audioGenParams.voice}
                 onChange={(e) =>
                   setAudioGenParams((prev) => ({
@@ -936,15 +903,14 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 disabled={isVoiceGenerating}
                 options={[
                   {
-                    label:
-                      "HoÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â i My (NÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¯)",
+                    label: t("Hoai My (Female)"),
                     value: "vi-VN-HoaiMyNeural",
                   },
                   { label: "Nam Minh (Nam)", value: "vi-VN-NamMinhNeural" },
                 ]}
               />
               <Select
-                label="TÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“c ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢"
+                label={t("Speech rate")}
                 value={audioGenParams.speed}
                 onChange={(e) =>
                   setAudioGenParams((prev) => ({
@@ -964,7 +930,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             </div>
             <div className="space-y-0.5">
               <div className="flex items-center justify-between text-[8px] font-bold uppercase text-slate-500">
-                <span>Pitch</span>
+                <span>{t("Pitch")}</span>
                 <span>{audioGenParams.pitch}</span>
               </div>
               <input
@@ -989,8 +955,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 <div className="flex items-center gap-2">
                   <LoaderCircle size={12} className="animate-spin" />
                   <span>
-                    {voiceStatusMessage ||
-                      "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o file giÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âng ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Âc..."}
+                    {voiceStatusMessage || t("Generating voice-over file...")}
                   </span>
                 </div>
               </div>
@@ -1001,7 +966,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "captionRewrite" ? (
           <PromptSection
             accentClass="border-l-cyan-500/40"
-            title="ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°nh lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â"
+            title={t("Rewrite Captions")}
             icon={<ClipboardPenLine size={14} className="text-cyan-400" />}
             action={
               <Button
@@ -1010,18 +975,13 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 onClick={() => onAITask("captionRewrite")}
                 disabled={!canRewriteCaptions || isCaptionRewriteRunning}
               >
-                ChÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡y
+                {t("Run")}
               </Button>
             }
           >
             {!canRewriteCaptions ? (
               <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
-                CÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â§n cÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³
-                kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n
-                vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â­t
-                nhÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¥t mÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢t
-                caption ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ang
-                chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân.
+                {t("A script and at least one selected caption are required.")}
               </div>
             ) : null}
             <div className="flex gap-2">
@@ -1031,16 +991,12 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 onClick={onRefillCaptionRewriteDrafts}
                 disabled={isCaptionRewriteRunning}
               >
-                ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚ÂiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân
-                lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â« caption
-                ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-                chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân
+                {t("Refill from selected captions")}
               </Button>
             </div>
             <div className="space-y-1">
               <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                KÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n
-                chuÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â©n
+                {t("Canonical script")}
               </label>
               <textarea
                 value={captionRewriteScriptDraft}
@@ -1052,8 +1008,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             </div>
             <div className="space-y-1">
               <label className="ml-1 text-[8px] font-bold uppercase tracking-widest text-slate-500">
-                Caption ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â£
-                chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Ân (SRT)
+                {t("Selected captions (SRT)")}
               </label>
               <textarea
                 value={captionRewriteSrtDraft}
@@ -1069,7 +1024,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   <LoaderCircle size={12} className="animate-spin" />
                   <span>
                     {captionRewriteStatusMessage ||
-                      "ÃƒÆ’Ã¢â‚¬Å¾Ãƒâ€šÃ‚Âang chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â°nh lÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i phÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥ ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â theo kÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¹ch bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£n..."}
+                      t("Rewriting captions from the script...")}
                   </span>
                 </div>
               </div>
@@ -1095,7 +1050,9 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         isOpen={Boolean(previewSuggestion && previewSuggestionSrc)}
         onClose={() => setPreviewSuggestion(null)}
         title={
-          previewSuggestion ? `Preview: ${previewSuggestion.title}` : "Preview"
+          previewSuggestion
+            ? t("Preview: {{title}}", { title: previewSuggestion.title })
+            : t("Preview")
         }
         icon={ImageIcon}
         width="w-[720px]"
@@ -1112,9 +1069,11 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         isOpen={isCloseConfirmOpen}
         onClose={onCloseConfirmCancel}
         onConfirm={onCloseConfirmAccept}
-        message="BÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡n cÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³ chÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¯c muÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“n ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³ng? ViÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡c nÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â y sÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â½ huÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â· tiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿n trÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¬nh tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â£nh hiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¡n tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡i."
-        cancelLabel="TiÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¿p tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â¥c"
-        confirmLabel="HuÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â· vÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â  ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â³ng"
+        message={t(
+          "Are you sure you want to close? This will cancel the current image generation task.",
+        )}
+        cancelLabel={t("Continue")}
+        confirmLabel={t("Cancel and close")}
         width={360}
       />
     </>

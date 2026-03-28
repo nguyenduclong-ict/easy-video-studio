@@ -43,7 +43,7 @@ const ProviderSelectRow: React.FC<ProviderSelectRowProps> = ({
           }
         />
         <Select
-          label="Type"
+          label={t("Type")}
           value={provider.type}
           onChange={(e) =>
             onUpdateProvider(provider.id, "type", e.target.value)
@@ -55,7 +55,7 @@ const ProviderSelectRow: React.FC<ProviderSelectRowProps> = ({
         />
       </div>
       <Input
-        label="Models"
+        label={t("Models")}
         placeholder={t(
           "Enter a model and press Enter (for example: gpt-4.1-mini)",
         )}
@@ -94,7 +94,7 @@ const ProviderSelectRow: React.FC<ProviderSelectRowProps> = ({
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1">
           <label className="text-[8px] font-bold text-slate-500 ml-1 tracking-widest">
-            API keys
+            {t("API keys")}
           </label>
           <textarea
             value={provider.apiKeys}

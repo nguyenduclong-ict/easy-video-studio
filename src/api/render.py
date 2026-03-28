@@ -1,4 +1,5 @@
 import json
+import numpy as np
 import os
 import textwrap
 import uuid
@@ -14,6 +15,7 @@ from moviepy import (
     VideoFileClip,
     vfx,
 )
+from PIL import Image, ImageDraw
 
 from src.core.env import OUTPUT_DIR, TEMP_DIR
 
@@ -109,6 +111,55 @@ def _prepare_visual_clip(
     return _apply_effect(clip, effect_name)
 
 
+def _get_layout_box(style: dict | None, target_resolution: tuple[int, int]):
+    if not isinstance(style, dict):
+        return None
+    layout = style.get("layout")
+    if not isinstance(layout, dict):
+        return None
+
+    x_pct = layout.get("xPct")
+    y_pct = layout.get("yPct")
+    width_pct = layout.get("widthPct")
+    height_pct = layout.get("heightPct")
+
+    if not isinstance(x_pct, (int, float)) or not isinstance(y_pct, (int, float)):
+        return None
+    if not isinstance(width_pct, (int, float)) or not isinstance(
+        height_pct, (int, float)
+    ):
+        return None
+
+    target_width, target_height = target_resolution
+    width = max(int(round(float(width_pct) * target_width)), 1)
+    height = max(int(round(float(height_pct) * target_height)), 1)
+
+    return {
+        "x": int(round(float(x_pct) * target_width)),
+        "y": int(round(float(y_pct) * target_height)),
+        "width": width,
+        "height": height,
+    }
+
+
+def _prepare_visual_clip_for_style(
+    clip,
+    target_resolution: tuple[int, int],
+    effect_name: str | None,
+    style: dict | None,
+):
+    layout_box = _get_layout_box(style, target_resolution)
+    if layout_box is None:
+        return _prepare_visual_clip(clip, target_resolution, effect_name)
+
+    return _apply_effect(
+        clip.resized(
+            new_size=(layout_box["width"], layout_box["height"])
+        ).with_position((layout_box["x"], layout_box["y"])),
+        effect_name,
+    )
+
+
 def _hex_to_rgb(color_value: str | None):
     if not isinstance(color_value, str):
         return (0, 0, 0)
@@ -201,6 +252,75 @@ def _wrap_caption_lines(text: str, font_size: int, max_text_width: int) -> list[
     ]
 
 
+def _rounded_background_clip(
+    width: int,
+    height: int,
+    color: tuple[int, int, int],
+    radius: int,
+):
+    image = Image.new("RGBA", (max(width, 1), max(height, 1)), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        [(0, 0), (max(width - 1, 0), max(height - 1, 0))],
+        radius=max(radius, 0),
+        fill=(*color, 255),
+    )
+    return ImageClip(np.array(image), transparent=True)
+
+
+def _caption_text_layers(
+    line: str,
+    *,
+    font_size: int,
+    text_color: str,
+    font_family: str,
+    text_align: str,
+    stroke_enabled: bool,
+    stroke_color: str,
+    stroke_width: int,
+    shadow_enabled: bool,
+    shadow_color: str,
+    shadow_blur: int,
+    shadow_offset_x: int,
+    shadow_offset_y: int,
+):
+    layers = []
+    if shadow_enabled:
+        shadow_radius = max(int(shadow_blur), 0)
+        shadow_offsets = {
+            (shadow_offset_x, shadow_offset_y),
+            (shadow_offset_x + shadow_radius, shadow_offset_y),
+            (shadow_offset_x - shadow_radius, shadow_offset_y),
+            (shadow_offset_x, shadow_offset_y + shadow_radius),
+            (shadow_offset_x, shadow_offset_y - shadow_radius),
+        }
+        for offset_x, offset_y in shadow_offsets:
+            shadow_clip = TextClip(
+                line,
+                font_size=font_size,
+                color=shadow_color,
+                font=font_family,
+                stroke_color=shadow_color if stroke_enabled else None,
+                stroke_width=max(stroke_width - 1, 0) if stroke_enabled else 0,
+                method="label",
+                text_align=text_align,
+            ).with_position((offset_x, offset_y))
+            layers.append(shadow_clip)
+
+    main_clip = TextClip(
+        line,
+        font_size=font_size,
+        color=text_color,
+        font=font_family,
+        stroke_color=stroke_color if stroke_enabled else None,
+        stroke_width=stroke_width if stroke_enabled else 0,
+        method="label",
+        text_align=text_align,
+    )
+    layers.append(main_clip)
+    return layers, main_clip
+
+
 def _build_caption_clips(element: dict, start: float, end: float, target_resolution):
     text = element.get("text", "")
     if not isinstance(text, str) or not text.strip():
@@ -213,10 +333,35 @@ def _build_caption_clips(element: dict, start: float, end: float, target_resolut
     text_align = str(style.get("textAlign", "center"))
     background_enabled = bool(style.get("backgroundEnabled", True))
     background_color = _hex_to_rgb(style.get("backgroundColor"))
+    background_mode = str(style.get("backgroundMode", "box"))
+    background_padding_x = max(int(style.get("backgroundPaddingX", 12) or 12), 0)
+    background_padding_y = max(int(style.get("backgroundPaddingY", 6) or 6), 0)
+    background_radius = max(int(style.get("backgroundRadius", 10) or 10), 0)
     background_wrap = bool(style.get("backgroundWrap", True))
+    stroke_enabled = bool(style.get("strokeEnabled", False))
+    stroke_color = str(style.get("strokeColor", "#000000"))
+    stroke_width = max(int(style.get("strokeWidth", 2) or 2), 0)
+    shadow_enabled = bool(style.get("shadowEnabled", False))
+    shadow_color = str(style.get("shadowColor", stroke_color))
+    shadow_blur = max(int(style.get("shadowBlur", 8) or 8), 0)
+    shadow_offset_x = int(style.get("shadowOffsetX", 0) or 0)
+    shadow_offset_y = int(style.get("shadowOffsetY", 0) or 0)
     text_effect = style.get("textEffect")
-    max_text_width = int(target_resolution[0] * 0.82)
-    position = _caption_position(style.get("position"))
+    layout_box = _get_layout_box(style, target_resolution)
+    padding_adjustment = max(background_padding_x * 2, 0)
+    max_text_width = max(
+        (
+            layout_box["width"] - padding_adjustment
+            if layout_box is not None
+            else int(target_resolution[0] * 0.82) - padding_adjustment
+        ),
+        1,
+    )
+    position = (
+        (layout_box["x"], layout_box["y"])
+        if layout_box is not None
+        else _caption_position(style.get("position"))
+    )
 
     clips = []
     for seg_start, seg_end, seg_text in _caption_segments(
@@ -234,38 +379,87 @@ def _build_caption_clips(element: dict, start: float, end: float, target_resolut
             line_gap = max(int(font_size * 0.2), 2)
 
             for line in clip_lines:
-                line_clip = TextClip(
+                text_layers, main_clip = _caption_text_layers(
                     line,
                     font_size=font_size,
-                    color=text_color,
-                    font=font_family,
-                    stroke_color="black",
-                    stroke_width=2,
-                    method="label",
+                    text_color=text_color,
+                    font_family=font_family,
                     text_align=text_align,
-                    bg_color=background_color if background_enabled else None,
+                    stroke_enabled=stroke_enabled,
+                    stroke_color=stroke_color,
+                    stroke_width=stroke_width,
+                    shadow_enabled=shadow_enabled,
+                    shadow_color=shadow_color,
+                    shadow_blur=shadow_blur,
+                    shadow_offset_x=shadow_offset_x,
+                    shadow_offset_y=shadow_offset_y,
+                )
+                text_width = main_clip.w
+                text_height = main_clip.h
+                line_width = text_width + background_padding_x * 2
+                line_height = text_height + background_padding_y * 2
+                text_x = background_padding_x
+                text_y = background_padding_y
+
+                layers = []
+                if background_enabled and background_mode == "per-line":
+                    layers.append(
+                        _rounded_background_clip(
+                            line_width,
+                            line_height,
+                            background_color,
+                            background_radius,
+                        )
+                    )
+                layers.extend(
+                    layer.with_position((text_x, text_y)) for layer in text_layers
+                )
+                line_clip = CompositeVideoClip(
+                    layers,
+                    size=(
+                        line_width,
+                        line_height,
+                    ),
+                    bg_color=None,
                 )
                 line_clips.append(line_clip)
-                max_width = max(max_width, line_clip.w)
-                total_height += line_clip.h
+                max_width = max(max_width, line_width)
+                total_height += line_height
 
             total_height += max(line_gap * (len(line_clips) - 1), 0)
 
+            composite_size = (
+                (layout_box["width"], layout_box["height"])
+                if layout_box is not None
+                else (max_width, total_height)
+            )
+
             positioned_lines = []
             cursor_y = 0
+            available_width = composite_size[0]
             for line_clip in line_clips:
                 if text_align == "left":
                     line_x = 0
                 elif text_align == "right":
-                    line_x = max_width - line_clip.w
+                    line_x = available_width - line_clip.w
                 else:
-                    line_x = (max_width - line_clip.w) / 2
+                    line_x = (available_width - line_clip.w) / 2
                 positioned_lines.append(line_clip.with_position((line_x, cursor_y)))
                 cursor_y += line_clip.h + line_gap
 
+            background_layers = []
+            if background_enabled and background_mode == "box":
+                background_layers.append(
+                    _rounded_background_clip(
+                        composite_size[0],
+                        composite_size[1],
+                        background_color,
+                        background_radius,
+                    )
+                )
             clip = CompositeVideoClip(
-                positioned_lines,
-                size=(max_width, total_height),
+                background_layers + positioned_lines,
+                size=composite_size,
                 bg_color=None,
             )
             clip = (
@@ -345,14 +539,18 @@ def render_video(project_json: str, config_json: str) -> dict:
 
             if el_type == "image":
                 local_path = download_if_url(path)
+                style = el.get("style") if isinstance(el.get("style"), dict) else None
                 clip = ImageClip(local_path).with_start(start).with_duration(duration)
-                clip = _prepare_visual_clip(clip, target_resolution, el.get("fx"))
+                clip = _prepare_visual_clip_for_style(
+                    clip, target_resolution, el.get("fx"), style
+                )
                 clip = _apply_transition(clip, el.get("transitionStart"), "start")
                 clip = _apply_transition(clip, el.get("transitionEnd"), "end")
                 video_clips.append(clip)
 
             elif el_type == "video":
                 local_path = download_if_url(path)
+                style = el.get("style") if isinstance(el.get("style"), dict) else None
                 base_clip = VideoFileClip(local_path)
                 base_duration = float(base_clip.duration or 0.0)
                 clip_start = max(trim_start, 0.0)
@@ -364,7 +562,9 @@ def render_video(project_json: str, config_json: str) -> dict:
                 if clip_end <= clip_start:
                     continue
                 clip = base_clip.subclipped(clip_start, clip_end).with_start(start)
-                clip = _prepare_visual_clip(clip, target_resolution, el.get("fx"))
+                clip = _prepare_visual_clip_for_style(
+                    clip, target_resolution, el.get("fx"), style
+                )
                 clip = _apply_transition(clip, el.get("transitionStart"), "start")
                 clip = _apply_transition(clip, el.get("transitionEnd"), "end")
                 video_clips.append(clip)

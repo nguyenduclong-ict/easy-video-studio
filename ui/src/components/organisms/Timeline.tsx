@@ -1,34 +1,17 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type RefObject,
-} from "react";
-import {
-  Image as ImageIcon,
-  Layers,
-  MessageSquare,
-  Sparkles,
-  Volume2,
-} from "lucide-react";
-import { useI18n } from "../../i18n";
+import { memo, useMemo, type RefObject } from "react";
 import {
   TimelineClip,
+  TimelineSidebarRows,
   TimelineToolbar,
   TimelineViewportChrome,
-  TrackHeader,
 } from "../molecules";
-import type {
-  Project,
-  ProjectElement,
-  TimelineTrack,
-  TrackKind,
-} from "../../types";
+import type { ProjectElement, TimelineTrack } from "../../types";
 import { PIXELS_PER_SECOND } from "../../constants";
 import type { SnapGuideState } from "../../hooks/aiStudio/appShared";
+import { usePlaybackStore } from "../../stores/playbackStore";
+import { useProjectSessionStore } from "../../stores/projectSessionStore";
+import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
+import { useTimelineViewportStore } from "../../stores/timelineViewportStore";
 import "./Timeline.css";
 
 interface SelectionBox {
@@ -43,11 +26,6 @@ interface DragPreview {
   start: number;
   end: number;
   valid: boolean;
-}
-
-interface DragAvatar {
-  x: number;
-  y: number;
 }
 
 interface TrackRowProps {
@@ -70,24 +48,8 @@ interface TrackRowProps {
 }
 
 interface TimelineProps {
-  project: Project;
-  timelineTracks: TimelineTrack[];
-  duration: number;
-  currentTime: number;
-  selectedIds: string[];
-  canSplitSelected: boolean;
-  selectionBox: SelectionBox | null;
-  draftElement: ProjectElement | null;
-  draftElements: ProjectElement[] | null;
-  dragPreview: DragPreview | null;
-  dragAvatar: DragAvatar | null;
   snapGuide: SnapGuideState | null;
   tracksContainerRef: RefObject<HTMLDivElement | null>;
-  playheadRef: RefObject<HTMLDivElement | null>;
-  onPlayheadPreviewSyncReady?:
-    | ((syncFn: ((time: number) => void) | null) => void)
-    | undefined;
-  activeInteraction: string | null;
   onTimelineMouseDown: (e: React.MouseEvent) => void;
   onRulerMouseDown: (e: React.MouseEvent) => void;
   onInteractionStart: (e: React.MouseEvent, id: string, type: string) => void;
@@ -102,38 +64,12 @@ interface TimelineProps {
   onSplitSelected: () => void;
 }
 
-function trackMeta(kind: TrackKind, t: (key: string) => string) {
-  if (kind === "visual") {
-    return {
-      title: t("Visual"),
-      colorClass: "bg-purple-600",
-      Icon: ImageIcon,
-    };
-  }
-  if (kind === "audio") {
-    return { title: t("Audio"), colorClass: "bg-blue-600", Icon: Volume2 };
-  }
-  if (kind === "caption") {
-    return {
-      title: t("Caption"),
-      colorClass: "bg-yellow-600",
-      Icon: MessageSquare,
-    };
-  }
-  return {
-    title: t("Empty Track"),
-    colorClass: "bg-slate-700",
-    Icon: Sparkles,
-  };
-}
-
 function getTimelineClipMetrics(item: ProjectElement) {
   const visibleDuration = Math.max(item.end - item.start, 0.2);
   return { renderLeft: item.start, renderWidth: visibleDuration };
 }
 
 const EMPTY_TRACK_ITEMS: ProjectElement[] = [];
-const PLAYHEAD_HEAD_WIDTH = 16;
 
 const TrackRow = memo(
   ({
@@ -250,22 +186,138 @@ const TrackRow = memo(
 
 TrackRow.displayName = "TrackRow";
 
+interface TimelineBodyProps {
+  activeInteraction: string | null;
+  dragPreview: DragPreview | null;
+  isMovingDraft: boolean;
+  movingDraftIds: Set<string>;
+  onClipDragOver: (e: React.DragEvent, element: ProjectElement) => void;
+  onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
+  onInteractionStart: (e: React.MouseEvent, id: string, type: string) => void;
+  onTimelineMouseDown: (e: React.MouseEvent) => void;
+  onTrackContextMenu: (e: React.MouseEvent, trackId: string) => void;
+  onTrackDragLeave: (e: React.DragEvent, trackId: string) => void;
+  onTrackDragOver: (e: React.DragEvent, trackId: string) => void;
+  onTrackDrop: (e: React.DragEvent, trackId: string) => void;
+  selectedIdSet: Set<string>;
+  selectionBox: SelectionBox | null;
+  snapGuide: SnapGuideState | null;
+  timelineBodyWidth: number;
+  timelineContentWidth: number;
+  timelineTracks: TimelineTrack[];
+  trackStackHeight: number;
+  tracksContainerRef: RefObject<HTMLDivElement | null>;
+  trackItemsById: Map<string, ProjectElement[]>;
+}
+
+const TimelineBody = memo(
+  ({
+    activeInteraction,
+    dragPreview,
+    isMovingDraft,
+    movingDraftIds,
+    onClipDragOver,
+    onClipDrop,
+    onInteractionStart,
+    onTimelineMouseDown,
+    onTrackContextMenu,
+    onTrackDragLeave,
+    onTrackDragOver,
+    onTrackDrop,
+    selectedIdSet,
+    selectionBox,
+    snapGuide,
+    timelineBodyWidth,
+    timelineContentWidth,
+    timelineTracks,
+    trackStackHeight,
+    tracksContainerRef,
+    trackItemsById,
+  }: TimelineBodyProps) => {
+    const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+      const target = e.currentTarget;
+      useTimelineViewportStore
+        .getState()
+        .setScroll(target.scrollLeft, target.scrollTop);
+    };
+
+    return (
+      <div
+        ref={tracksContainerRef}
+        className="scrollbar timeline-container flex-1 h-full overflow-auto bg-slate-950/20 relative"
+        onMouseDown={onTimelineMouseDown}
+        onScroll={handleScroll}
+      >
+        <div
+          className="relative"
+          data-timeline-area="true"
+          style={{
+            minWidth: `${timelineContentWidth}px`,
+            minHeight: `${trackStackHeight}px`,
+          }}
+        >
+          {selectionBox ? (
+            <div
+              className="absolute z-[100] bg-blue-500/20 border border-blue-500 pointer-events-none"
+              style={{
+                left: Math.min(selectionBox.x1, selectionBox.x2),
+                top: Math.min(selectionBox.y1, selectionBox.y2),
+                width: Math.abs(selectionBox.x2 - selectionBox.x1),
+                height: Math.abs(selectionBox.y2 - selectionBox.y1),
+              }}
+            />
+          ) : null}
+
+          {snapGuide?.active ? (
+            <div
+              className="absolute w-[1px] bg-cyan-300/90 z-[90] pointer-events-none shadow-[0_0_12px_rgba(103,232,249,0.55)]"
+              style={{
+                top: "0px",
+                height: `${trackStackHeight}px`,
+                left: "0px",
+                transform: `translateX(${snapGuide.time * PIXELS_PER_SECOND}px)`,
+              }}
+            />
+          ) : null}
+
+          {timelineTracks.map((track) => {
+            const items = trackItemsById.get(track.id) ?? EMPTY_TRACK_ITEMS;
+
+            return (
+              <TrackRow
+                key={track.id}
+                trackId={track.id}
+                enabled={track.enabled !== false}
+                items={items}
+                activeInteraction={activeInteraction}
+                dragPreview={
+                  dragPreview?.trackId === track.id ? dragPreview : null
+                }
+                isMovingDraft={isMovingDraft}
+                movingDraftIds={movingDraftIds}
+                onClipDragOver={onClipDragOver}
+                onClipDrop={onClipDrop}
+                onInteractionStart={onInteractionStart}
+                onTrackContextMenu={onTrackContextMenu}
+                onTrackDragLeave={onTrackDragLeave}
+                onTrackDragOver={onTrackDragOver}
+                onTrackDrop={onTrackDrop}
+                selectedIdSet={selectedIdSet}
+                timelineBodyWidth={timelineBodyWidth}
+              />
+            );
+          })}
+        </div>
+      </div>
+    );
+  },
+);
+
+TimelineBody.displayName = "TimelineBody";
+
 const Timeline: React.FC<TimelineProps> = ({
-  project,
-  timelineTracks,
-  duration,
-  currentTime,
-  selectedIds,
-  canSplitSelected,
-  selectionBox,
-  draftElement,
-  draftElements,
-  dragPreview,
   snapGuide,
   tracksContainerRef,
-  playheadRef,
-  onPlayheadPreviewSyncReady,
-  activeInteraction,
   onTimelineMouseDown,
   onRulerMouseDown,
   onInteractionStart,
@@ -279,13 +331,31 @@ const Timeline: React.FC<TimelineProps> = ({
   onRemoveSelected,
   onSplitSelected,
 }) => {
-  const { t } = useI18n();
-  const sidebarRowsRef = useRef<HTMLDivElement | null>(null);
-  const rulerContentRef = useRef<HTMLDivElement | null>(null);
-  const playheadHeadRef = useRef<HTMLDivElement | null>(null);
-  const currentTimeRef = useRef(currentTime);
-  const syncFrameRef = useRef<number | null>(null);
-  const syncViewportChromeRef = useRef<() => void>(() => {});
+  const project = useProjectSessionStore((state) => state.project);
+  const timelineTracks = useProjectSessionStore(
+    (state) => state.timelineTracks,
+  );
+  const duration = useProjectSessionStore((state) => state.duration);
+  const currentTime = usePlaybackStore((state) => state.currentTime);
+  const selectedIds = useTimelineEditorStore((state) => state.selectedIds);
+  const selectionBox = useTimelineEditorStore((state) => state.selectionBox);
+  const draftElement = useTimelineEditorStore((state) => state.draftElement);
+  const draftElements = useTimelineEditorStore((state) => state.draftElements);
+  const dragPreview = useTimelineEditorStore((state) => state.dragPreview);
+  const activeInteraction = useTimelineEditorStore(
+    (state) => state.activeInteraction,
+  );
+  const projectElements = useMemo(
+    () => project?.elements ?? [],
+    [project?.elements],
+  );
+  const selectedElements = projectElements.filter((element) =>
+    selectedIds.includes(element.id),
+  );
+  const canSplitSelected = selectedElements.some(
+    (element) =>
+      currentTime > element.start + 0.001 && currentTime < element.end - 0.001,
+  );
   const isMovingDraft = activeInteraction === "move" && draftElement;
   const movingDraftIds = useMemo(
     () => new Set((draftElements ?? []).map((item) => item.id)),
@@ -298,6 +368,9 @@ const Timeline: React.FC<TimelineProps> = ({
   const trackStackHeight = Math.max(timelineTracks.length * 36, 36);
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const displayElements = useMemo(() => {
+    if (!project) {
+      return [];
+    }
     const draftMap = new Map<string, ProjectElement>();
     for (const element of draftElements ?? []) {
       draftMap.set(element.id, element);
@@ -306,9 +379,9 @@ const Timeline: React.FC<TimelineProps> = ({
       draftMap.set(draftElement.id, draftElement);
     }
     return draftMap.size > 0
-      ? project.elements.map((element) => draftMap.get(element.id) ?? element)
-      : project.elements;
-  }, [draftElement, draftElements, project.elements]);
+      ? projectElements.map((element) => draftMap.get(element.id) ?? element)
+      : projectElements;
+  }, [draftElement, draftElements, project, projectElements]);
   const displayElementsByTrackId = useMemo(() => {
     const grouped = new Map<string, ProjectElement[]>();
     for (const track of timelineTracks) {
@@ -325,105 +398,6 @@ const Timeline: React.FC<TimelineProps> = ({
     return grouped;
   }, [displayElements, timelineTracks]);
 
-  const syncViewportChrome = useCallback(() => {
-    const bodyViewport = tracksContainerRef.current;
-    if (!bodyViewport) {
-      return;
-    }
-
-    const scrollLeft = bodyViewport.scrollLeft;
-    const scrollTop = bodyViewport.scrollTop;
-    const playheadHeadX =
-      currentTimeRef.current * PIXELS_PER_SECOND - scrollLeft;
-    const playheadHeadOffset = PLAYHEAD_HEAD_WIDTH / 2;
-    const isPlayheadVisible =
-      playheadHeadX >= -playheadHeadOffset &&
-      playheadHeadX <= bodyViewport.clientWidth + playheadHeadOffset;
-
-    if (rulerContentRef.current) {
-      rulerContentRef.current.style.transform = `translateX(${-scrollLeft}px)`;
-    }
-    if (sidebarRowsRef.current) {
-      sidebarRowsRef.current.style.transform = `translateY(${-scrollTop}px)`;
-    }
-    if (playheadHeadRef.current) {
-      playheadHeadRef.current.style.transform = `translateX(${playheadHeadX - playheadHeadOffset}px)`;
-      playheadHeadRef.current.style.visibility = isPlayheadVisible
-        ? "visible"
-        : "hidden";
-    }
-    if (playheadRef.current) {
-      playheadRef.current.style.transform = `translateX(${playheadHeadX}px)`;
-      playheadRef.current.style.visibility = isPlayheadVisible
-        ? "visible"
-        : "hidden";
-    }
-  }, [tracksContainerRef, playheadRef]);
-
-  useLayoutEffect(() => {
-    syncViewportChromeRef.current = syncViewportChrome;
-  }, [syncViewportChrome]);
-
-  const requestViewportSync = useCallback(() => {
-    if (syncFrameRef.current != null) {
-      return;
-    }
-
-    syncFrameRef.current = window.requestAnimationFrame(() => {
-      syncFrameRef.current = null;
-      syncViewportChrome();
-    });
-  }, [syncViewportChrome]);
-
-  const syncPlayheadPreview = useCallback(
-    (time: number) => {
-      currentTimeRef.current = time;
-      syncViewportChrome();
-    },
-    [syncViewportChrome],
-  );
-
-  useEffect(() => {
-    if (!onPlayheadPreviewSyncReady) {
-      return;
-    }
-
-    onPlayheadPreviewSyncReady(syncPlayheadPreview);
-    return () => {
-      onPlayheadPreviewSyncReady(null);
-    };
-  }, [onPlayheadPreviewSyncReady, syncPlayheadPreview]);
-
-  useEffect(() => {
-    const bodyViewport = tracksContainerRef.current;
-    if (!bodyViewport) {
-      return;
-    }
-
-    const handleScroll = () => {
-      syncViewportChromeRef.current();
-    };
-
-    requestViewportSync();
-    bodyViewport.addEventListener("scroll", handleScroll, { passive: true });
-    return () => {
-      bodyViewport.removeEventListener("scroll", handleScroll);
-      if (syncFrameRef.current != null) {
-        window.cancelAnimationFrame(syncFrameRef.current);
-        syncFrameRef.current = null;
-      }
-    };
-  }, [requestViewportSync, tracksContainerRef]);
-
-  useLayoutEffect(() => {
-    currentTimeRef.current = currentTime;
-    requestViewportSync();
-  }, [currentTime, requestViewportSync]);
-
-  useLayoutEffect(() => {
-    requestViewportSync();
-  }, [requestViewportSync, timelineContentWidth, timelineTracks.length]);
-
   return (
     <div className="relative h-64 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
       <TimelineToolbar
@@ -433,114 +407,42 @@ const Timeline: React.FC<TimelineProps> = ({
         onRemoveSelected={onRemoveSelected}
       />
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div className="w-32 flex-shrink-0 bg-slate-900 border-r border-slate-800 relative z-20 flex flex-col">
-          <div className="h-6 border-b border-slate-800/60 bg-slate-900 flex items-center justify-center z-30 shadow-sm">
-            <Layers size={12} className="text-slate-700" />
-          </div>
-          <div className="relative flex-1 overflow-hidden">
-            <div
-              ref={sidebarRowsRef}
-              className="absolute inset-x-0 top-0 will-change-transform"
-            >
-              {timelineTracks.map((track) => {
-                const meta = trackMeta(track.kind, t);
-
-                return (
-                  <div
-                    key={track.id}
-                    className="border-b border-slate-800/40 min-h-[36px] text-white"
-                  >
-                    <TrackHeader
-                      title={meta.title}
-                      colorClass={meta.colorClass}
-                      Icon={meta.Icon}
-                      enabled={track.enabled !== false}
-                      onToggleEnabled={() => onToggleTrackEnabled(track.id)}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <TimelineSidebarRows
+          timelineTracks={timelineTracks}
+          onToggleTrackEnabled={onToggleTrackEnabled}
+        />
         <div className="relative flex-1 min-w-0 flex flex-col">
           <TimelineViewportChrome
             currentTime={currentTime}
             onRulerMouseDown={onRulerMouseDown}
-            playheadHeadRef={playheadHeadRef}
-            rulerContentRef={rulerContentRef}
             tickCount={tickCount}
             tickWidth={tickWidth}
             timelineContentWidth={timelineContentWidth}
             trackStackHeight={trackStackHeight}
           />
-          <div
-            ref={tracksContainerRef}
-            className="scrollbar timeline-container flex-1 h-full overflow-auto bg-slate-950/20 relative"
-            onMouseDown={onTimelineMouseDown}
-          >
-            <div
-              className="relative"
-              data-timeline-area="true"
-              style={{
-                minWidth: `${timelineContentWidth}px`,
-                minHeight: `${trackStackHeight}px`,
-              }}
-            >
-              {selectionBox ? (
-                <div
-                  className="absolute z-[100] bg-blue-500/20 border border-blue-500 pointer-events-none"
-                  style={{
-                    left: Math.min(selectionBox.x1, selectionBox.x2),
-                    top: Math.min(selectionBox.y1, selectionBox.y2),
-                    width: Math.abs(selectionBox.x2 - selectionBox.x1),
-                    height: Math.abs(selectionBox.y2 - selectionBox.y1),
-                  }}
-                />
-              ) : null}
-
-              {snapGuide?.active ? (
-                <div
-                  className="absolute w-[1px] bg-cyan-300/90 z-[90] pointer-events-none shadow-[0_0_12px_rgba(103,232,249,0.55)]"
-                  style={{
-                    top: "0px",
-                    height: `${trackStackHeight}px`,
-                    left: "0px",
-                    transform: `translateX(${snapGuide.time * PIXELS_PER_SECOND}px)`,
-                  }}
-                />
-              ) : null}
-
-              {timelineTracks.map((track) => {
-                const items =
-                  displayElementsByTrackId.get(track.id) ?? EMPTY_TRACK_ITEMS;
-
-                return (
-                  <TrackRow
-                    key={track.id}
-                    trackId={track.id}
-                    enabled={track.enabled !== false}
-                    items={items}
-                    activeInteraction={activeInteraction}
-                    dragPreview={
-                      dragPreview?.trackId === track.id ? dragPreview : null
-                    }
-                    isMovingDraft={Boolean(isMovingDraft)}
-                    movingDraftIds={movingDraftIds}
-                    onClipDragOver={onClipDragOver}
-                    onClipDrop={onClipDrop}
-                    onInteractionStart={onInteractionStart}
-                    onTrackContextMenu={onTrackContextMenu}
-                    onTrackDragLeave={onTrackDragLeave}
-                    onTrackDragOver={onTrackDragOver}
-                    onTrackDrop={onTrackDrop}
-                    selectedIdSet={selectedIdSet}
-                    timelineBodyWidth={timelineBodyWidth}
-                  />
-                );
-              })}
-            </div>
-          </div>
+          <TimelineBody
+            activeInteraction={activeInteraction}
+            dragPreview={dragPreview}
+            isMovingDraft={Boolean(isMovingDraft)}
+            movingDraftIds={movingDraftIds}
+            onClipDragOver={onClipDragOver}
+            onClipDrop={onClipDrop}
+            onInteractionStart={onInteractionStart}
+            onTimelineMouseDown={onTimelineMouseDown}
+            onTrackContextMenu={onTrackContextMenu}
+            onTrackDragLeave={onTrackDragLeave}
+            onTrackDragOver={onTrackDragOver}
+            onTrackDrop={onTrackDrop}
+            selectedIdSet={selectedIdSet}
+            selectionBox={selectionBox}
+            snapGuide={snapGuide}
+            timelineBodyWidth={timelineBodyWidth}
+            timelineContentWidth={timelineContentWidth}
+            timelineTracks={timelineTracks}
+            trackItemsById={displayElementsByTrackId}
+            trackStackHeight={trackStackHeight}
+            tracksContainerRef={tracksContainerRef}
+          />
         </div>
       </div>
     </div>

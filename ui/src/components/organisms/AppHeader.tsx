@@ -17,49 +17,47 @@ import {
 } from "lucide-react";
 import { Divider, WindowControls } from "../atoms";
 import { MenuActionItem, ProjectMenuButton } from "../molecules";
-import type { Project } from "../../types";
-import type { AiFeature } from "../../hooks/aiStudio/appShared";
 import { useI18n } from "../../i18n";
+import { useAiStudioStore } from "../../stores/aiStudioStore";
+import { useProjectSessionStore } from "../../stores/projectSessionStore";
+import { useSettingsStore } from "../../stores/settingsStore";
+import { useShellUiStore } from "../../stores/shellUiStore";
 
 interface AppHeaderProps {
-  project: Project;
-  saveStatus: string;
-  activeAiFeature: AiFeature | null;
-  isAiMenuOpen: boolean;
-  isProjectMenuOpen: boolean;
-  setIsAiMenuOpen: (v: boolean) => void;
-  setIsProjectMenuOpen: (v: boolean) => void;
   aiMenuRef?: RefObject<HTMLDivElement | null>;
   projectMenuRef?: RefObject<HTMLDivElement | null>;
-  onOpenAiFeature: (feature: AiFeature) => void;
-  onSave: () => void;
-  onExport: () => void;
-  onOpenFolder: () => void;
-  onSettings: () => void;
-  onCloseProject: () => void;
 }
 
-const AppHeader: React.FC<AppHeaderProps> = ({
-  project,
-  saveStatus,
-  activeAiFeature,
-  isAiMenuOpen,
-  isProjectMenuOpen,
-  setIsAiMenuOpen,
-  setIsProjectMenuOpen,
-  aiMenuRef,
-  projectMenuRef,
-  onOpenAiFeature,
-  onSave,
-  onExport,
-  onOpenFolder,
-  onSettings,
-  onCloseProject,
-}) => {
+const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
   const { t } = useI18n();
+  const project = useProjectSessionStore((state) => state.project);
+  const saveStatus = useProjectSessionStore((state) => state.saveStatus);
+  const isProjectMenuOpen = useProjectSessionStore(
+    (state) => state.isProjectMenuOpen,
+  );
+  const setIsProjectMenuOpen = useProjectSessionStore(
+    (state) => state.setIsProjectMenuOpen,
+  );
+  const handleSaveProject = useProjectSessionStore(
+    (state) => state.handleSaveProject,
+  );
+  const handleExportVideo = useProjectSessionStore(
+    (state) => state.handleExportVideo,
+  );
+  const handleOpenFolder = useProjectSessionStore(
+    (state) => state.handleOpenFolder,
+  );
+  const closeProject = useProjectSessionStore((state) => state.closeProject);
+  const activeAiFeature = useAiStudioStore((state) => state.activeAiFeature);
+  const openAiFeature = useAiStudioStore((state) => state.openAiFeature);
+  const isAiMenuOpen = useShellUiStore((state) => state.isAiMenuOpen);
+  const setIsAiMenuOpen = useShellUiStore((state) => state.setIsAiMenuOpen);
+  const setIsSettingsModalOpen = useSettingsStore(
+    (state) => state.setIsSettingsModalOpen,
+  );
 
   const runMenuAction = (action: () => void) => {
-    setIsProjectMenuOpen(false);
+    setIsProjectMenuOpen?.(false);
     action();
   };
 
@@ -78,7 +76,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         target &&
         !projectMenuRef.current.contains(target)
       ) {
-        setIsProjectMenuOpen(false);
+        setIsProjectMenuOpen?.(false);
       }
 
       if (
@@ -121,7 +119,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
         <div className="relative" ref={projectMenuRef}>
           <ProjectMenuButton
             isOpen={isProjectMenuOpen}
-            onToggle={() => setIsProjectMenuOpen(!isProjectMenuOpen)}
+            onToggle={() => setIsProjectMenuOpen?.(!isProjectMenuOpen)}
           />
 
           {isProjectMenuOpen ? (
@@ -130,7 +128,11 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 <MenuActionItem
                   icon={saveStatus === "saving" ? RefreshCw : Save}
                   label={t("Save project")}
-                  onClick={() => runMenuAction(onSave)}
+                  onClick={() =>
+                    handleSaveProject
+                      ? runMenuAction(() => void handleSaveProject())
+                      : undefined
+                  }
                   spinning={saveStatus === "saving"}
                   rightSlot={
                     saveStatus === "success" ? (
@@ -141,23 +143,37 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 <MenuActionItem
                   icon={Download}
                   label={t("Export video")}
-                  onClick={() => runMenuAction(onExport)}
+                  onClick={() =>
+                    handleExportVideo
+                      ? runMenuAction(() => void handleExportVideo())
+                      : undefined
+                  }
                 />
                 <MenuActionItem
                   icon={HardDrive}
                   label={t("Open project folder")}
-                  onClick={() => runMenuAction(onOpenFolder)}
+                  onClick={() =>
+                    handleOpenFolder
+                      ? runMenuAction(() => void handleOpenFolder())
+                      : undefined
+                  }
                 />
                 <MenuActionItem
                   icon={Settings2}
                   label={t("System Settings")}
-                  onClick={() => runMenuAction(onSettings)}
+                  onClick={() =>
+                    setIsSettingsModalOpen
+                      ? runMenuAction(() => setIsSettingsModalOpen?.(true))
+                      : undefined
+                  }
                 />
                 <Divider className="mx-2 my-1" />
                 <MenuActionItem
                   icon={LogOut}
                   label={t("Close project")}
-                  onClick={() => runMenuAction(onCloseProject)}
+                  onClick={() =>
+                    closeProject ? runMenuAction(closeProject) : undefined
+                  }
                   danger
                 />
               </div>
@@ -167,7 +183,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({
 
         <div className="relative" ref={aiMenuRef}>
           <ProjectMenuButton
-            label="AI"
+            label={t("AI")}
             icon={Bot}
             isOpen={isAiMenuOpen}
             onToggle={() => setIsAiMenuOpen(!isAiMenuOpen)}
@@ -180,29 +196,47 @@ const AppHeader: React.FC<AppHeaderProps> = ({
                 <MenuActionItem
                   icon={FileAudio}
                   label={t("Extract Script")}
-                  onClick={() => runAiAction(() => onOpenAiFeature("extract"))}
+                  onClick={() =>
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("extract"))
+                      : undefined
+                  }
                 />
                 <MenuActionItem
                   icon={MessageSquare}
                   label={t("Generate Captions")}
-                  onClick={() => runAiAction(() => onOpenAiFeature("caption"))}
+                  onClick={() =>
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("caption"))
+                      : undefined
+                  }
                 />
                 <MenuActionItem
                   icon={ClipboardPenLine}
                   label={t("Rewrite Captions")}
                   onClick={() =>
-                    runAiAction(() => onOpenAiFeature("captionRewrite"))
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("captionRewrite"))
+                      : undefined
                   }
                 />
                 <MenuActionItem
                   icon={ImagePlus}
                   label={t("Create Image")}
-                  onClick={() => runAiAction(() => onOpenAiFeature("image"))}
+                  onClick={() =>
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("image"))
+                      : undefined
+                  }
                 />
                 <MenuActionItem
                   icon={Mic2}
                   label={t("Generate Voice-over")}
-                  onClick={() => runAiAction(() => onOpenAiFeature("voice"))}
+                  onClick={() =>
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("voice"))
+                      : undefined
+                  }
                 />
               </div>
             </div>

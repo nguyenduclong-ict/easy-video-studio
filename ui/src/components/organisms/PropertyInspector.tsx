@@ -8,8 +8,18 @@ import {
   TrimControl,
   VolumeControl,
 } from "../molecules";
-import type { ElementStyle, ProjectElement } from "../../types";
+import { pyApi } from "../../api";
+import type {
+  ElementStyle,
+  LibraryAsset,
+  ProjectAsset,
+  ProjectElement,
+} from "../../types";
 import { useI18n } from "../../i18n";
+import { useAssetInspectorStore } from "../../stores/assetInspectorStore";
+import { useLibraryStore } from "../../stores/libraryStore";
+import { useProjectSessionStore } from "../../stores/projectSessionStore";
+import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
 
 const MIN_TRIM_WINDOW = 0.2;
 
@@ -43,12 +53,6 @@ function getTrimWindow(element: ProjectElement | undefined) {
 }
 
 interface PropertyInspectorProps {
-  selectedIds: string[];
-  selectedElements: ProjectElement[];
-  selectedElementData: ProjectElement | undefined;
-  draftElement: ProjectElement | null;
-  areSelectedSameType: boolean;
-  isVisualSelected: boolean;
   onUpdateElement: (id: string, updates: Partial<ProjectElement>) => void;
   onBulkUpdate: (updates: Partial<ProjectElement>) => void;
   onCopySelectedCaptionsAsText: () => void;
@@ -67,18 +71,84 @@ function getSharedValue<T>(
   return items.every((item) => getter(item) === first) ? first : fallback;
 }
 
+function formatAssetDate(value: string | undefined) {
+  if (!value) {
+    return "-";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString();
+}
+
+function formatAssetDuration(value: number | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return "-";
+  }
+  return `${value.toFixed(2)}s`;
+}
+
+function AssetInfoRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2">
+      <div className="mb-1 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+        {label}
+      </div>
+      <div
+        className={`break-all text-[10px] text-slate-200 ${
+          mono ? "font-mono" : ""
+        }`}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}
+
 const PropertyInspector: React.FC<PropertyInspectorProps> = ({
-  selectedIds,
-  selectedElements,
-  selectedElementData,
-  areSelectedSameType,
-  isVisualSelected,
   onUpdateElement,
   onBulkUpdate,
   onCopySelectedCaptionsAsText,
   onExportSelectedCaptions,
 }) => {
   const { t } = useI18n();
+  const project = useProjectSessionStore((state) => state.project);
+  const applyProjectUpdate = useProjectSessionStore(
+    (state) => state.applyProjectUpdate,
+  );
+  const selectedAsset = useAssetInspectorStore((state) => state.selectedAsset);
+  const clearSelectedAsset = useAssetInspectorStore(
+    (state) => state.clearSelectedAsset,
+  );
+  const libraryAssets = useLibraryStore((state) => state.libraryAssets);
+  const refreshLibraryAssets = useLibraryStore(
+    (state) => state.refreshLibraryAssets,
+  );
+  const selectedIds = useTimelineEditorStore((state) => state.selectedIds);
+  const draftElement = useTimelineEditorStore((state) => state.draftElement);
+  const selectedElements = (project?.elements ?? []).filter((el) =>
+    selectedIds.includes(el.id),
+  );
+  const selectedElementData =
+    draftElement && selectedIds.includes(draftElement.id)
+      ? draftElement
+      : selectedElements[0];
+  const areSelectedSameType =
+    selectedIds.length <= 1
+      ? true
+      : selectedElements.every((el) => el.type === selectedElements[0]?.type);
+  const isVisualSelected =
+    selectedIds.length > 0 &&
+    selectedElements.every((el) => el.type === "image" || el.type === "video");
   const effectOptions = [
     { label: t("No effect"), value: "none" },
     { label: t("Black & White"), value: "blackwhite" },
@@ -116,6 +186,10 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     { label: "Georgia", value: "Georgia" },
     { label: "Courier New", value: "Courier New" },
   ];
+  const backgroundModeOptions = [
+    { label: t("Box"), value: "box" },
+    { label: t("Per-line"), value: "per-line" },
+  ];
 
   const trimWindow = getTrimWindow(selectedElementData);
   const [trimDraft, setTrimDraft] = useState<{
@@ -124,6 +198,10 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     trimEnd: number;
   } | null>(null);
   const trimCommitTimerRef = useRef<number | null>(null);
+  const captionTextCommitTimerRef = useRef<number | null>(null);
+  const [assetNameDraft, setAssetNameDraft] = useState("");
+  const [isSavingAssetName, setIsSavingAssetName] = useState(false);
+  const [captionTextDraft, setCaptionTextDraft] = useState("");
 
   const activeTrimWindow =
     trimDraft && trimDraft.elementId === selectedElementData?.id
@@ -194,14 +272,150 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     (element) => element.style?.textAlign ?? "center",
     "center",
   );
+  const sharedCaptionBackgroundMode = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundMode ?? "box",
+    "box",
+  );
+  const sharedCaptionBackgroundPaddingX = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundPaddingX ?? 12,
+    12,
+  );
+  const sharedCaptionBackgroundPaddingY = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundPaddingY ?? 6,
+    6,
+  );
+  const sharedCaptionBackgroundRadius = getSharedValue(
+    selectedElements,
+    (element) => element.style?.backgroundRadius ?? 10,
+    10,
+  );
+  const sharedCaptionStrokeEnabled = getSharedValue(
+    selectedElements,
+    (element) => element.style?.strokeEnabled ?? false,
+    false,
+  );
+  const sharedCaptionStrokeColor = getSharedValue(
+    selectedElements,
+    (element) => element.style?.strokeColor ?? "#000000",
+    "#000000",
+  );
+  const sharedCaptionStrokeWidth = getSharedValue(
+    selectedElements,
+    (element) => element.style?.strokeWidth ?? 2,
+    2,
+  );
+  const sharedCaptionShadowEnabled = getSharedValue(
+    selectedElements,
+    (element) => element.style?.shadowEnabled ?? false,
+    false,
+  );
+  const sharedCaptionShadowColor = getSharedValue(
+    selectedElements,
+    (element) => element.style?.shadowColor ?? "#000000",
+    "#000000",
+  );
+  const sharedCaptionShadowBlur = getSharedValue(
+    selectedElements,
+    (element) => element.style?.shadowBlur ?? 8,
+    8,
+  );
+  const sharedCaptionShadowOffsetX = getSharedValue(
+    selectedElements,
+    (element) => element.style?.shadowOffsetX ?? 0,
+    0,
+  );
+  const sharedCaptionShadowOffsetY = getSharedValue(
+    selectedElements,
+    (element) => element.style?.shadowOffsetY ?? 0,
+    0,
+  );
+
+  const selectedLibraryAsset =
+    selectedAsset?.source === "library"
+      ? (libraryAssets.find((asset) => asset.id === selectedAsset.assetId) ??
+        null)
+      : null;
+  const selectedProjectAsset =
+    selectedAsset?.source === "project"
+      ? ((project?.assets ?? []).find(
+          (asset) => asset.id === selectedAsset.assetId,
+        ) ?? null)
+      : null;
+  const selectedAssetData: (LibraryAsset | ProjectAsset) | null =
+    selectedLibraryAsset ?? selectedProjectAsset;
+  const selectedProjectAssetUsageCount =
+    selectedProjectAsset && project
+      ? project.elements.filter(
+          (element) =>
+            element.assetId === selectedProjectAsset.id ||
+            element.url === selectedProjectAsset.path,
+        ).length
+      : 0;
+  const activeCaptionElement =
+    selectedIds.length === 1 && selectedElementData?.type === "caption"
+      ? selectedElementData
+      : null;
 
   useEffect(() => {
     return () => {
       if (trimCommitTimerRef.current) {
         window.clearTimeout(trimCommitTimerRef.current);
       }
+      if (captionTextCommitTimerRef.current) {
+        window.clearTimeout(captionTextCommitTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    setAssetNameDraft(selectedAssetData?.name ?? "");
+  }, [selectedAssetData?.id, selectedAssetData?.name]);
+
+  useEffect(() => {
+    setCaptionTextDraft(activeCaptionElement?.text ?? "");
+  }, [activeCaptionElement?.id, activeCaptionElement?.text]);
+
+  async function handleAssetRename() {
+    if (!selectedAsset || !selectedAssetData) {
+      return;
+    }
+    const nextName = assetNameDraft.trim();
+    if (!nextName || nextName === selectedAssetData.name) {
+      setAssetNameDraft(selectedAssetData.name);
+      return;
+    }
+
+    setIsSavingAssetName(true);
+    try {
+      if (selectedAsset.source === "library") {
+        const response = await pyApi.renameLibraryAsset(
+          selectedAsset.assetId,
+          nextName,
+        );
+        if (!response.success) {
+          alert(response.error ?? t("Could not rename asset"));
+          setAssetNameDraft(selectedAssetData.name);
+          return;
+        }
+        await refreshLibraryAssets?.();
+        return;
+      }
+
+      applyProjectUpdate?.((prev) => ({
+        ...prev,
+        assets: (prev.assets ?? []).map((asset) =>
+          asset.id === selectedAsset.assetId
+            ? { ...asset, name: nextName }
+            : asset,
+        ),
+      }));
+    } finally {
+      setIsSavingAssetName(false);
+    }
+  }
 
   function getClampedTrimWindow(nextTrimStart: number, nextTrimEnd: number) {
     const sliderMax = Math.max(
@@ -262,6 +476,36 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
   function updateCaptionStyle(style: Partial<ElementStyle>) {
     onBulkUpdate({ style } as Partial<ProjectElement>);
+  }
+
+  function commitCaptionText(nextText: string) {
+    if (!activeCaptionElement) {
+      return;
+    }
+    onUpdateElement(activeCaptionElement.id, { text: nextText });
+  }
+
+  function scheduleCaptionTextCommit(nextText: string) {
+    if (captionTextCommitTimerRef.current) {
+      window.clearTimeout(captionTextCommitTimerRef.current);
+    }
+    captionTextCommitTimerRef.current = window.setTimeout(() => {
+      commitCaptionText(nextText);
+      captionTextCommitTimerRef.current = null;
+    }, 120);
+  }
+
+  function handleCaptionTextChange(nextText: string) {
+    setCaptionTextDraft(nextText);
+    scheduleCaptionTextCommit(nextText);
+  }
+
+  function flushCaptionTextCommit() {
+    if (captionTextCommitTimerRef.current) {
+      window.clearTimeout(captionTextCommitTimerRef.current);
+      captionTextCommitTimerRef.current = null;
+    }
+    commitCaptionText(captionTextDraft);
   }
 
   function renderTransitionEditor(
@@ -429,11 +673,10 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       {selectedIds.length === 1 ? (
                         <textarea
                           className="scrollbar min-h-2 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] font-mono leading-relaxed text-slate-200 outline-none focus:border-purple-500/30"
-                          value={selectedElementData?.text ?? ""}
+                          value={captionTextDraft}
+                          onBlur={flushCaptionTextCommit}
                           onChange={(e) =>
-                            onUpdateElement(selectedElementData!.id, {
-                              text: e.target.value,
-                            })
+                            handleCaptionTextChange(e.target.value)
                           }
                         />
                       ) : null}
@@ -450,6 +693,63 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                           })
                         }
                         options={booleanOptions}
+                      />
+                      <Select
+                        label={t("Background mode")}
+                        value={sharedCaptionBackgroundMode}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundMode: e.target.value as
+                              | "box"
+                              | "per-line",
+                          })
+                        }
+                        options={backgroundModeOptions}
+                      />
+                      <Input
+                        label={t("Padding X")}
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={sharedCaptionBackgroundPaddingX}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundPaddingX: parseInt(
+                              e.target.value || "12",
+                              10,
+                            ),
+                          })
+                        }
+                      />
+                      <Input
+                        label={t("Padding Y")}
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={sharedCaptionBackgroundPaddingY}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundPaddingY: parseInt(
+                              e.target.value || "6",
+                              10,
+                            ),
+                          })
+                        }
+                      />
+                      <Input
+                        label={t("Radius")}
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={sharedCaptionBackgroundRadius}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            backgroundRadius: parseInt(
+                              e.target.value || "10",
+                              10,
+                            ),
+                          })
+                        }
                       />
                       <Select
                         label={t("Wrap text")}
@@ -524,6 +824,105 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         }
                         options={textAlignOptions}
                       />
+                      <Select
+                        label={t("Stroke")}
+                        value={sharedCaptionStrokeEnabled ? "true" : "false"}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            strokeEnabled: e.target.value === "true",
+                          })
+                        }
+                        options={booleanOptions}
+                      />
+                      {sharedCaptionStrokeEnabled ? (
+                        <>
+                          <ColorPickerField
+                            label={t("Stroke color")}
+                            value={sharedCaptionStrokeColor}
+                            onChange={(value) =>
+                              updateCaptionStyle({ strokeColor: value })
+                            }
+                          />
+                          <Input
+                            label={t("Stroke width")}
+                            type="number"
+                            min="0"
+                            max="20"
+                            value={sharedCaptionStrokeWidth}
+                            onChange={(e) =>
+                              updateCaptionStyle({
+                                strokeWidth: parseInt(
+                                  e.target.value || "2",
+                                  10,
+                                ),
+                              })
+                            }
+                          />
+                        </>
+                      ) : null}
+                      <Select
+                        label={t("Glow/Shadow")}
+                        value={sharedCaptionShadowEnabled ? "true" : "false"}
+                        onChange={(e) =>
+                          updateCaptionStyle({
+                            shadowEnabled: e.target.value === "true",
+                          })
+                        }
+                        options={booleanOptions}
+                      />
+                      {sharedCaptionShadowEnabled ? (
+                        <>
+                          <ColorPickerField
+                            label={t("Shadow color")}
+                            value={sharedCaptionShadowColor}
+                            onChange={(value) =>
+                              updateCaptionStyle({ shadowColor: value })
+                            }
+                          />
+                          <Input
+                            label={t("Shadow blur")}
+                            type="number"
+                            min="0"
+                            max="40"
+                            value={sharedCaptionShadowBlur}
+                            onChange={(e) =>
+                              updateCaptionStyle({
+                                shadowBlur: parseInt(e.target.value || "8", 10),
+                              })
+                            }
+                          />
+                          <Input
+                            label={t("Shadow offset X")}
+                            type="number"
+                            min="-40"
+                            max="40"
+                            value={sharedCaptionShadowOffsetX}
+                            onChange={(e) =>
+                              updateCaptionStyle({
+                                shadowOffsetX: parseInt(
+                                  e.target.value || "0",
+                                  10,
+                                ),
+                              })
+                            }
+                          />
+                          <Input
+                            label={t("Shadow offset Y")}
+                            type="number"
+                            min="-40"
+                            max="40"
+                            value={sharedCaptionShadowOffsetY}
+                            onChange={(e) =>
+                              updateCaptionStyle({
+                                shadowOffsetY: parseInt(
+                                  e.target.value || "0",
+                                  10,
+                                ),
+                              })
+                            }
+                          />
+                        </>
+                      ) : null}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2">
@@ -549,11 +948,96 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               </div>
             ) : null}
           </div>
+        ) : selectedAsset && selectedAssetData ? (
+          <div className="space-y-4 animate-in fade-in slide-in-from-right-2">
+            <div className="rounded-2xl border border-slate-800 bg-slate-950/70 p-3">
+              <div className="mb-2 flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-[8px] font-black uppercase tracking-[0.2em] text-slate-500">
+                    {selectedAsset.source === "library"
+                      ? t("Library asset")
+                      : t("Project asset")}
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-slate-100">
+                    {selectedAssetData.name}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={clearSelectedAsset}
+                  className="rounded-lg border border-slate-800 px-2 py-1 text-[8px] font-bold uppercase tracking-[0.16em] text-slate-400 transition hover:border-slate-700 hover:text-white"
+                >
+                  {t("Close")}
+                </button>
+              </div>
+              <div className="grid gap-2">
+                <Input
+                  label={t("Name")}
+                  value={assetNameDraft}
+                  onChange={(e) => setAssetNameDraft(e.target.value)}
+                  onBlur={() => void handleAssetRename()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleAssetRename();
+                    }
+                    if (e.key === "Escape") {
+                      setAssetNameDraft(selectedAssetData.name);
+                    }
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  size="md"
+                  className="w-full"
+                  disabled={
+                    isSavingAssetName ||
+                    !assetNameDraft.trim() ||
+                    assetNameDraft.trim() === selectedAssetData.name
+                  }
+                  onClick={() => void handleAssetRename()}
+                >
+                  {isSavingAssetName ? t("Saving...") : t("Rename")}
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              <AssetInfoRow label={t("Kind")} value={selectedAssetData.kind} />
+              <AssetInfoRow label={t("ID")} value={selectedAssetData.id} mono />
+              <AssetInfoRow
+                label={t("Created at")}
+                value={formatAssetDate(selectedAssetData.createdAt)}
+              />
+              <AssetInfoRow
+                label={t("Duration")}
+                value={formatAssetDuration(selectedAssetData.duration)}
+              />
+              <AssetInfoRow
+                label={t("Path")}
+                value={selectedAssetData.path}
+                mono
+              />
+              {"sourceKey" in selectedAssetData ? (
+                <AssetInfoRow
+                  label={t("Source key")}
+                  value={selectedAssetData.sourceKey ?? "-"}
+                  mono
+                />
+              ) : null}
+              {selectedAsset.source === "project" ? (
+                <AssetInfoRow
+                  label={t("Used in timeline")}
+                  value={String(selectedProjectAssetUsageCount)}
+                />
+              ) : null}
+            </div>
+          </div>
         ) : (
           <div className="h-full flex flex-col items-center justify-center opacity-10 text-center text-white">
             <MousePointer2 size={32} className="mb-4 text-slate-600" />
             <p className="text-[9px] font-black uppercase tracking-[0.2em] text-center">
-              {t("Select an element to edit")}
+              {t("Select an element or asset to edit")}
             </p>
           </div>
         )}

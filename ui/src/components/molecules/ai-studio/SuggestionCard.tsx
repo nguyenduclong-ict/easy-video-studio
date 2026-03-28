@@ -83,11 +83,11 @@ const SuggestionCard: React.FC<SuggestionCardProps> = ({
               {item.validationError ?? t("This suggestion cannot be used")}
             </p>
           ) : null}
-          {footerActions}
         </div>
       </div>
       {item.status !== "invalid" ? (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {footerActions}
           <Button
             variant={item.status === "accepted" ? "primary" : "secondary"}
             size="sm"

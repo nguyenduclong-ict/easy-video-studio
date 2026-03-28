@@ -34,18 +34,11 @@ interface DragPreview {
   valid: boolean;
 }
 
-interface DragAvatar {
-  x: number;
-  y: number;
-}
-
 interface UseTimelineOptions {
   project: Project | null;
   timelineTracks: TimelineTrack[];
-  duration: number;
   currentTime: number;
   tracksContainerRef: React.RefObject<HTMLDivElement | null>;
-  playheadRef: React.RefObject<HTMLDivElement | null>;
   selectionBox: SelectionBox | null;
   setSelectionBox: (v: SelectionBox | null) => void;
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>;
@@ -55,10 +48,7 @@ interface UseTimelineOptions {
   >;
   setProject: React.Dispatch<React.SetStateAction<Project | null>>;
   setActiveInteraction: (v: string | null) => void;
-  setCurrentTime: (v: number) => void;
-  syncPlayheadPreview?: (v: number) => void;
   setDragPreview: React.Dispatch<React.SetStateAction<DragPreview | null>>;
-  setDragAvatar: React.Dispatch<React.SetStateAction<DragAvatar | null>>;
   draftElement: ProjectElement | null;
   draftElements: ProjectElement[] | null;
   generateTrackId: () => string;
@@ -67,10 +57,8 @@ interface UseTimelineOptions {
 export function useTimeline({
   project,
   timelineTracks,
-  duration,
   currentTime,
   tracksContainerRef,
-  playheadRef,
   selectionBox,
   setSelectionBox,
   setSelectedIds,
@@ -78,17 +66,13 @@ export function useTimeline({
   setDraftElements,
   setProject,
   setActiveInteraction,
-  setCurrentTime,
-  syncPlayheadPreview,
   setDragPreview,
-  setDragAvatar,
   draftElement,
   draftElements,
   generateTrackId,
 }: UseTimelineOptions) {
   const MIN_ELEMENT_DURATION = 0.2;
   const interactionRef = useRef<InteractionState | null>(null);
-  const isDraggingPlayhead = useRef(false);
   const isBoxSelecting = useRef(false);
   const selectionBoxRef = useRef<SelectionBox | null>(selectionBox);
   const [snapGuide, setSnapGuide] = useState<SnapGuideState | null>(null);
@@ -199,37 +183,6 @@ export function useTimeline({
       return track.kind === null || track.kind === elementKind;
     },
     [],
-  );
-
-  const updateTimeFromMouse = useCallback(
-    (e: MouseEvent | React.MouseEvent) => {
-      if (!tracksContainerRef.current) return;
-      const rect = tracksContainerRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left + tracksContainerRef.current.scrollLeft;
-      const newTime = Math.max(0, Math.min(duration, x / PIXELS_PER_SECOND));
-      if (playheadRef.current) {
-        const playheadX = newTime * PIXELS_PER_SECOND;
-        playheadRef.current.style.transform = `translateX(${playheadX}px)`;
-      }
-      syncPlayheadPreview?.(newTime);
-      setCurrentTime(newTime);
-    },
-    [
-      duration,
-      playheadRef,
-      setCurrentTime,
-      syncPlayheadPreview,
-      tracksContainerRef,
-    ],
-  );
-
-  const handleRulerMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      interactionRef.current = { type: "playhead" };
-      isDraggingPlayhead.current = true;
-      updateTimeFromMouse(e);
-    },
-    [updateTimeFromMouse],
   );
 
   const handleInteractionStart = useCallback(
@@ -347,11 +300,6 @@ export function useTimeline({
         setSelectionBox(nextSelectionBox);
         return;
       }
-      if (isDraggingPlayhead.current) {
-        setSnapGuide(null);
-        updateTimeFromMouse(e);
-        return;
-      }
       if (!interactionRef.current) return;
 
       const {
@@ -387,7 +335,6 @@ export function useTimeline({
                 );
 
           if (type === "move") {
-            setDragAvatar(null);
             const trackId =
               resolveTrackAtPointer(e.clientX, e.clientY) ??
               initialTrackId ??
@@ -488,7 +435,6 @@ export function useTimeline({
 
           if (type === "resize-start") {
             setDragPreview(null);
-            setDragAvatar(null);
             const maxStart = prev.end - MIN_ELEMENT_DURATION;
             const requestedStart = Math.max(
               0,
@@ -541,7 +487,6 @@ export function useTimeline({
 
           if (type === "resize-end") {
             setDragPreview(null);
-            setDragAvatar(null);
             const minEnd = prev.start + MIN_ELEMENT_DURATION;
             const sourceDuration = getMediaSourceDuration(prev);
             const maxEnd =
@@ -662,13 +607,11 @@ export function useTimeline({
         });
       }
       interactionRef.current = null;
-      isDraggingPlayhead.current = false;
       isBoxSelecting.current = false;
       setActiveInteraction(null);
       setDraftElement(null);
       setDraftElements(null);
       setDragPreview(null);
-      setDragAvatar(null);
       setSnapGuide(null);
     };
 
@@ -679,22 +622,18 @@ export function useTimeline({
       window.removeEventListener("mouseup", handleGlobalMouseUp);
     };
   }, [
-    duration,
     currentTime,
     project?.elements,
     draftElement,
     draftElements,
     timelineTracks,
     setActiveInteraction,
-    setCurrentTime,
     setDraftElement,
     setDraftElements,
     setDragPreview,
-    setDragAvatar,
     setProject,
     setSelectedIds,
     setSelectionBox,
-    updateTimeFromMouse,
     tracksContainerRef,
     resolveTrackAtPointer,
     getTrackRowMetrics,
@@ -708,12 +647,9 @@ export function useTimeline({
 
   return {
     interactionRef,
-    isDraggingPlayhead,
     isBoxSelecting,
-    handleRulerMouseDown,
     handleInteractionStart,
     handleTimelineMouseDown,
-    updateTimeFromMouse,
     snapGuide,
   };
 }

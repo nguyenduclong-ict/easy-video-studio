@@ -447,3 +447,18 @@ def remove_library_asset(asset_id: str) -> dict[str, Any]:
             deleted_file = False
 
     return {"success": True, "deletedFile": deleted_file}
+
+
+def rename_library_asset(asset_id: str, new_name: str) -> dict[str, Any]:
+    normalized_name = new_name.strip()
+    if not normalized_name:
+        return {"success": False, "error": "Asset name is empty"}
+
+    items = _read_library_items()
+    target = next((item for item in items if item.get("id") == asset_id), None)
+    if not isinstance(target, dict):
+        return {"success": False, "error": "Library asset not found"}
+
+    target["name"] = normalized_name
+    _write_library_items(items)
+    return {"success": True, "data": target}

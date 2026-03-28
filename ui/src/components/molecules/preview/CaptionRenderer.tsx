@@ -1,0 +1,186 @@
+import type { CSSProperties, RefObject } from "react";
+import type { ElementStyle } from "../../../types";
+
+interface CaptionRendererProps {
+  contentRef?: RefObject<HTMLDivElement | null>;
+  layout?: ElementStyle["layout"];
+  positionStyle: CSSProperties;
+  text: string;
+  style?: ElementStyle;
+}
+
+function createOutlineTextShadow(color: string, width: number) {
+  const steps = Math.max(Math.round(width), 1);
+  const shadows: string[] = [];
+  for (let x = -steps; x <= steps; x += 1) {
+    for (let y = -steps; y <= steps; y += 1) {
+      if (x === 0 && y === 0) {
+        continue;
+      }
+      shadows.push(`${x}px ${y}px 0 ${color}`);
+    }
+  }
+  return shadows;
+}
+
+function createGlowTextShadow(
+  color: string,
+  blur: number,
+  offsetX: number,
+  offsetY: number,
+) {
+  const normalizedBlur = Math.max(blur, 0);
+  return [
+    `${offsetX}px ${offsetY}px ${normalizedBlur}px ${color}`,
+    `${offsetX}px ${offsetY}px ${Math.max(normalizedBlur * 0.6, 1)}px ${color}`,
+  ];
+}
+
+function getCaptionTextShadow(style?: ElementStyle) {
+  const shadows: string[] = [];
+  if (style?.strokeEnabled) {
+    shadows.push(
+      ...createOutlineTextShadow(
+        style.strokeColor ?? "#000000",
+        style.strokeWidth ?? 2,
+      ),
+    );
+  }
+  if (style?.shadowEnabled) {
+    shadows.push(
+      ...createGlowTextShadow(
+        style.shadowColor ?? style.strokeColor ?? "#000000",
+        style.shadowBlur ?? 8,
+        style.shadowOffsetX ?? 0,
+        style.shadowOffsetY ?? 0,
+      ),
+    );
+  }
+  return shadows.length > 0 ? shadows.join(", ") : undefined;
+}
+
+export default function CaptionRenderer({
+  contentRef,
+  layout,
+  positionStyle,
+  text,
+  style,
+}: CaptionRendererProps) {
+  const resolvedLayout =
+    layout != null &&
+    typeof layout.xPct === "number" &&
+    typeof layout.yPct === "number" &&
+    typeof layout.widthPct === "number" &&
+    typeof layout.heightPct === "number";
+  const hasLayout = Boolean(resolvedLayout);
+  const backgroundEnabled = style?.backgroundEnabled !== false;
+  const backgroundMode = style?.backgroundMode ?? "box";
+  const backgroundColor = backgroundEnabled
+    ? (style?.backgroundColor ?? "#000000")
+    : "transparent";
+  const paddingX = style?.backgroundPaddingX ?? 12;
+  const paddingY = style?.backgroundPaddingY ?? 6;
+  const borderRadius = style?.backgroundRadius ?? 10;
+  const textShadow = getCaptionTextShadow(style);
+  const wrapText = style?.backgroundWrap ?? true;
+  const justifyContent =
+    style?.textAlign === "left"
+      ? "flex-start"
+      : style?.textAlign === "right"
+        ? "flex-end"
+        : "center";
+
+  const outerStyle: CSSProperties = hasLayout
+    ? {
+        left: `${layout!.xPct * 100}%`,
+        top: `${layout!.yPct * 100}%`,
+        width: `${layout!.widthPct! * 100}%`,
+        height: `${layout!.heightPct! * 100}%`,
+      }
+    : positionStyle;
+
+  const contentStyle: CSSProperties = {
+    color: style?.color ?? "#FFFFFF",
+    fontFamily: style?.fontFamily ?? "Arial",
+    fontSize: `${style?.fontSize ?? 11}px`,
+    textAlign: style?.textAlign ?? "center",
+    textShadow,
+    whiteSpace: wrapText ? "normal" : "nowrap",
+  };
+
+  const boxStyle: CSSProperties = {
+    ...contentStyle,
+    background: backgroundMode === "box" ? backgroundColor : "transparent",
+    borderRadius,
+    maxWidth: hasLayout ? "100%" : wrapText ? "90%" : "none",
+    minHeight: hasLayout ? "100%" : `calc(2 * 1.625em + ${paddingY * 2}px)`,
+    overflow: hasLayout ? "hidden" : "visible",
+    padding: `${paddingY}px ${paddingX}px`,
+  };
+
+  const lineCloneStyle: CSSProperties = {
+    ...contentStyle,
+    background: backgroundColor,
+    borderRadius,
+    boxDecorationBreak: "clone",
+    WebkitBoxDecorationBreak: "clone",
+    display: "inline",
+    lineHeight: 1.625,
+    padding: `${paddingY}px ${paddingX}px`,
+  };
+
+  if (hasLayout) {
+    return (
+      <div className="pointer-events-none absolute inset-0 z-20">
+        <div ref={contentRef} className="absolute" style={outerStyle}>
+          <div
+            className="flex h-full w-full"
+            style={{ justifyContent, alignItems: "flex-start" }}
+          >
+            {backgroundMode === "per-line" ? (
+              <div
+                style={{
+                  ...contentStyle,
+                  maxWidth: "100%",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                <span style={lineCloneStyle}>{text}</span>
+              </div>
+            ) : (
+              <span className="block h-full w-full" style={boxStyle}>
+                {text}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="pointer-events-none absolute inset-0 z-20 flex px-4 py-6"
+      style={outerStyle}
+    >
+      <div ref={contentRef}>
+        {backgroundMode === "per-line" ? (
+          <div
+            style={{
+              ...contentStyle,
+              maxWidth: wrapText ? "90%" : "none",
+              overflowWrap: "anywhere",
+              lineHeight: 1.625,
+            }}
+          >
+            <span style={lineCloneStyle}>{text}</span>
+          </div>
+        ) : (
+          <span className="inline-block" style={boxStyle}>
+            {text}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

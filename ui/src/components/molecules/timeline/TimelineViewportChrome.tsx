@@ -1,12 +1,11 @@
-import { memo, type RefObject } from "react";
+import { memo } from "react";
 import { PIXELS_PER_SECOND } from "../../../constants";
+import { useTimelineViewportStore } from "../../../stores/timelineViewportStore";
 import TimelineRuler from "./TimelineRuler";
 
 interface TimelineViewportChromeProps {
   currentTime: number;
   onRulerMouseDown: (e: React.MouseEvent) => void;
-  playheadHeadRef: RefObject<HTMLDivElement | null>;
-  rulerContentRef: RefObject<HTMLDivElement | null>;
   tickCount: number;
   tickWidth: number;
   timelineContentWidth: number;
@@ -26,76 +25,95 @@ const TimelineViewportChrome = memo(
   ({
     currentTime,
     onRulerMouseDown,
-    playheadHeadRef,
-    rulerContentRef,
     tickCount,
     tickWidth,
     timelineContentWidth,
     trackStackHeight,
-  }: TimelineViewportChromeProps) => (
-    <>
-      <div
-        className="relative h-6 overflow-hidden border-b border-slate-800/60 bg-slate-900 shadow-sm"
-        onMouseDown={onRulerMouseDown}
-        data-selection-ignore="true"
-      >
+  }: TimelineViewportChromeProps) => {
+    const scrollLeft = useTimelineViewportStore((state) => state.scrollLeft);
+    const playheadPreviewTime = useTimelineViewportStore(
+      (state) => state.playheadPreviewTime,
+    );
+    const isDraggingPlayhead = useTimelineViewportStore(
+      (state) => state.isDraggingPlayhead,
+    );
+    const effectiveTime =
+      isDraggingPlayhead && playheadPreviewTime != null
+        ? playheadPreviewTime
+        : currentTime;
+    const playheadHeadOffset = 8;
+    const playheadX = effectiveTime * PIXELS_PER_SECOND - scrollLeft;
+    const isPlayheadVisible =
+      playheadX >= -playheadHeadOffset &&
+      playheadX <= timelineContentWidth + playheadHeadOffset;
+
+    return (
+      <>
         <div
-          ref={rulerContentRef}
-          className="absolute left-0 top-0 h-full will-change-transform"
-          style={{ width: `${timelineContentWidth}px` }}
+          className="relative h-6 overflow-hidden border-b border-slate-800/60 bg-slate-900 shadow-sm"
+          onMouseDown={onRulerMouseDown}
           data-selection-ignore="true"
         >
-          <TimelineRuler
-            contentWidth={timelineContentWidth}
-            tickCount={tickCount}
-            tickWidth={tickWidth}
-            formatClock={formatClock}
-          />
-        </div>
-      </div>
-      <div
-        className="absolute inset-0 overflow-hidden pointer-events-none z-[100] flex flex-col items-center"
-        data-testid="playhead"
-        ref={playheadHeadRef}
-        style={{
-          height: `${trackStackHeight}px`,
-          width: "16px",
-        }}
-        data-selection-ignore="true"
-      >
-        <div className="inset-0 overflow-hidden pointer-events-none">
           <div
-            className="left-0 top-0 will-change-transform"
+            className="absolute left-0 top-0 h-full will-change-transform"
+            style={{
+              transform: `translateX(${-scrollLeft}px)`,
+              width: `${timelineContentWidth}px`,
+            }}
             data-selection-ignore="true"
           >
-            <div
-              className="w-3 h-4 bg-pink-500 rounded-b-lg shadow-2xl flex items-center justify-center cursor-ew-resize pointer-events-auto"
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                onRulerMouseDown(e);
-              }}
-              data-selection-ignore="true"
-            >
-              <div className="w-[1px] h-2 bg-white/40" />
-            </div>
+            <TimelineRuler
+              contentWidth={timelineContentWidth}
+              tickCount={tickCount}
+              tickWidth={tickWidth}
+              formatClock={formatClock}
+            />
           </div>
         </div>
         <div
-          className="w-[1px] bg-pink-500 z-10 pointer-events-none shadow-[0_0_10px_rgba(236,72,153,0.5)] flex-1"
+          className="absolute inset-0 overflow-hidden pointer-events-none z-[100] flex flex-col items-center"
+          data-testid="playhead"
+          style={{
+            height: `${trackStackHeight}px`,
+            transform: `translateX(${playheadX - playheadHeadOffset}px)`,
+            visibility: isPlayheadVisible ? "visible" : "hidden",
+            width: "16px",
+            minHeight: "215px",
+          }}
           data-selection-ignore="true"
-        />
-      </div>
-    </>
-  ),
+        >
+          <div className="inset-0 overflow-hidden pointer-events-none">
+            <div
+              className="left-0 top-0 will-change-transform"
+              data-selection-ignore="true"
+            >
+              <div
+                className="w-3 h-4 bg-pink-500 rounded-b-lg shadow-2xl flex items-center justify-center cursor-ew-resize pointer-events-auto"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onRulerMouseDown(e);
+                }}
+                data-selection-ignore="true"
+              >
+                <div className="w-[1px] h-2 bg-white/40" />
+              </div>
+            </div>
+          </div>
+          <div
+            className="w-[1px] bg-pink-500 z-10 pointer-events-none shadow-[0_0_10px_rgba(236,72,153,0.5)] flex-1"
+            data-selection-ignore="true"
+          />
+        </div>
+      </>
+    );
+  },
   (prev, next) =>
     prev.currentTime === next.currentTime &&
     prev.tickCount === next.tickCount &&
     prev.tickWidth === next.tickWidth &&
     prev.timelineContentWidth === next.timelineContentWidth &&
     prev.trackStackHeight === next.trackStackHeight &&
-    prev.onRulerMouseDown === next.onRulerMouseDown &&
-    prev.playheadHeadRef === next.playheadHeadRef &&
-    prev.rulerContentRef === next.rulerContentRef,
+    prev.onRulerMouseDown === next.onRulerMouseDown,
 );
 
 TimelineViewportChrome.displayName = "TimelineViewportChrome";

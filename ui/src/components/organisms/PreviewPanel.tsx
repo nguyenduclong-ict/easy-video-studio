@@ -1,17 +1,22 @@
-import { useEffect, useState, type RefObject } from "react";
-import { Image as ImageIcon, Pause, Play } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Image as ImageIcon } from "lucide-react";
 import { pyApi } from "../../api";
 import { ratioStyles } from "../../constants";
-import type { ElementStyle, Project } from "../../types";
+import type { ElementStyle, ProjectElement } from "../../types";
 import { debugLog, debugWarn } from "../../utils/debug";
 import { toMediaSrc } from "../../utils/media";
 import { getElementAssetPath } from "../../utils/projectAssets";
 import {
   AspectRatioSelect,
+  CaptionRenderer,
   PreviewTransport,
   TimecodeDisplay,
 } from "../molecules";
-import clsx from "clsx";
+import PreviewEditorLayer from "../molecules/preview/PreviewEditorLayer";
+import { usePlaybackStore } from "../../stores/playbackStore";
+import { useProjectSessionStore } from "../../stores/projectSessionStore";
+import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
+import { useTimelineViewportStore } from "../../stores/timelineViewportStore";
 
 function getCaptionPosition(position: ElementStyle["position"]) {
   if (Array.isArray(position) && position.length === 2) {
@@ -109,41 +114,89 @@ function getTransitionOpacity(
   return 1;
 }
 
+function setMediaCurrentTime(media: HTMLMediaElement, nextTime: number) {
+  media.currentTime = nextTime;
+}
+
+function updateMediaRegistry(
+  registry: Record<string, HTMLMediaElement>,
+  id: string,
+  media: HTMLMediaElement | null,
+) {
+  if (media) {
+    registry[id] = media;
+    return;
+  }
+  delete registry[id];
+}
+
+function getLayoutBoxStyle(layout: NonNullable<ElementStyle["layout"]>) {
+  return {
+    left: `${layout.xPct * 100}%`,
+    top: `${layout.yPct * 100}%`,
+    width: `${(layout.widthPct ?? 1) * 100}%`,
+    height: `${(layout.heightPct ?? 1) * 100}%`,
+  };
+}
+
+function hasCompleteLayout(
+  layout: ElementStyle["layout"] | null | undefined,
+): layout is NonNullable<ElementStyle["layout"]> & {
+  widthPct: number;
+  heightPct: number;
+} {
+  return Boolean(
+    layout &&
+    typeof layout.widthPct === "number" &&
+    typeof layout.heightPct === "number",
+  );
+}
+
 interface PreviewPanelProps {
-  project: Project;
-  currentTime: number;
-  isPlaying: boolean;
-  setIsPlaying: (v: boolean) => void;
-  aspectRatio: string;
-  setAspectRatio: (v: string) => void;
-  duration: number;
   mediaRefs: RefObject<Record<string, HTMLMediaElement>>;
-  isMuted: boolean;
-  onToggleMute: () => void;
-  onToggleFullscreen: () => void;
+  onUpdateElement: (id: string, updates: Partial<ProjectElement>) => void;
   previewContainerRef: RefObject<HTMLDivElement | null>;
 }
 
 const PreviewPanel: React.FC<PreviewPanelProps> = ({
-  project,
-  currentTime,
-  isPlaying,
-  setIsPlaying,
-  aspectRatio,
-  setAspectRatio,
-  duration,
   mediaRefs,
-  isMuted,
-  onToggleMute,
-  onToggleFullscreen,
+  onUpdateElement,
   previewContainerRef,
 }) => {
+  const mediaElements = mediaRefs.current;
+  const project = useProjectSessionStore((state) => state.project);
+  const aspectRatio = useProjectSessionStore((state) => state.aspectRatio);
+  const setAspectRatio = useProjectSessionStore(
+    (state) => state.setAspectRatio,
+  );
+  const duration = useProjectSessionStore((state) => state.duration);
+  const currentTime = usePlaybackStore((state) => state.currentTime);
+  const isPlaying = usePlaybackStore((state) => state.isPlaying);
+  const setIsPlaying = usePlaybackStore((state) => state.setIsPlaying);
+  const isMuted = usePlaybackStore((state) => state.isPreviewMuted);
+  const onToggleMute = usePlaybackStore((state) => state.togglePreviewMute);
+  const onToggleFullscreen = usePlaybackStore(
+    (state) => state.togglePreviewFullscreen,
+  );
+  const selectedIds = useTimelineEditorStore((state) => state.selectedIds);
   const [mediaServerInfo, setMediaServerInfo] = useState<{
     serverUrl: string;
     token: string;
   } | null>(null);
+  const [previewTime, setPreviewTime] = useState(currentTime);
+  const [draftLayout, setDraftLayout] = useState<{
+    elementId: string;
+    layout: ElementStyle["layout"];
+  } | null>(null);
+  const [imageAspectRatio, setImageAspectRatio] = useState<number | null>(null);
+  const previewFrameRef = useRef<number | null>(null);
+  const previewTimeRef = useRef(currentTime);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
+  const activeCaptionContentRef = useRef<HTMLDivElement | null>(null);
+  const activeVisualContentRef = useRef<HTMLElement | null>(null);
+  const activeImageRef = useRef<HTMLImageElement | null>(null);
 
-  const timelineTracks = project.config?.timelineTracks ?? [];
+  const timelineTracks = project?.config?.timelineTracks ?? [];
   const enabledTrackIds = new Set(
     timelineTracks
       .filter((track) => track.enabled !== false)
@@ -205,45 +258,109 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const schedulePreviewTime = (nextPreviewTime: number) => {
+      previewTimeRef.current = nextPreviewTime;
+      if (previewFrameRef.current != null) {
+        return;
+      }
+      previewFrameRef.current = requestAnimationFrame(() => {
+        previewFrameRef.current = null;
+        setPreviewTime(previewTimeRef.current);
+      });
+    };
+
+    schedulePreviewTime(currentTime);
+
+    const unsubscribe = useTimelineViewportStore.subscribe((state) => {
+      if (state.isDraggingPlayhead && state.playheadPreviewTime != null) {
+        schedulePreviewTime(state.playheadPreviewTime);
+        return;
+      }
+      schedulePreviewTime(currentTime);
+    });
+
+    return () => {
+      unsubscribe();
+      if (previewFrameRef.current != null) {
+        cancelAnimationFrame(previewFrameRef.current);
+        previewFrameRef.current = null;
+      }
+    };
+  }, [currentTime]);
+
+  useEffect(() => {
+    if (useTimelineViewportStore.getState().isDraggingPlayhead) {
+      return;
+    }
+    previewTimeRef.current = currentTime;
+    const syncFrame = requestAnimationFrame(() => {
+      setPreviewTime(currentTime);
+    });
+    return () => cancelAnimationFrame(syncFrame);
+  }, [currentTime]);
+
   const activeVideo = [...elements]
     .reverse()
     .find(
       (el) =>
-        el.type === "video" && currentTime >= el.start && currentTime <= el.end,
+        el.type === "video" && previewTime >= el.start && previewTime <= el.end,
     );
   const activeImage = [...elements]
     .reverse()
     .find(
       (el) =>
-        el.type === "image" && currentTime >= el.start && currentTime <= el.end,
+        el.type === "image" && previewTime >= el.start && previewTime <= el.end,
     );
   const activeCaption = elements.find(
     (el) =>
-      el.type === "caption" && currentTime >= el.start && currentTime <= el.end,
+      el.type === "caption" && previewTime >= el.start && previewTime <= el.end,
   );
+
   const activeCaptionStyle =
     activeCaption?.style && typeof activeCaption.style === "object"
       ? activeCaption.style
       : undefined;
+  const effectiveCaptionLayout =
+    draftLayout != null &&
+    activeCaption != null &&
+    draftLayout.elementId === activeCaption.id &&
+    selectedIds.length > 0
+      ? draftLayout.layout
+      : activeCaptionStyle?.layout;
+  const hasRenderableCaptionLayout = hasCompleteLayout(effectiveCaptionLayout);
   const captionText = activeCaption
     ? getCaptionText(
         activeCaption.text ?? "",
-        currentTime,
+        previewTime,
         activeCaption.start,
         activeCaption.end,
         activeCaptionStyle?.textEffect,
       )
     : "";
   const captionPosition = getCaptionPosition(activeCaptionStyle?.position);
-  const captionWrap = activeCaptionStyle?.backgroundWrap ?? true;
 
   const activeVisual = activeVideo ?? activeImage;
-  const activeVisualPath = getElementAssetPath(project, activeVisual);
+  const activeVisualPath =
+    project && activeVisual ? getElementAssetPath(project, activeVisual) : null;
+  const activeDraftLayout =
+    selectedIds.length > 0 &&
+    draftLayout &&
+    (draftLayout.elementId === activeCaption?.id ||
+      draftLayout.elementId === activeVisual?.id)
+      ? draftLayout
+      : null;
+  const effectiveVisualLayout =
+    activeDraftLayout != null &&
+    activeVisual != null &&
+    activeDraftLayout.elementId === activeVisual.id
+      ? activeDraftLayout.layout
+      : activeVisual?.style?.layout;
   const transitionOpacity = activeVisual
     ? Math.min(
         activeVisual.transitionStart
           ? getTransitionOpacity(
-              currentTime,
+              previewTime,
               activeVisual.start,
               activeVisual.end,
               activeVisual.transitionStart.duration,
@@ -251,7 +368,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
           : 1,
         activeVisual.transitionEnd
           ? getTransitionOpacity(
-              currentTime,
+              previewTime,
               activeVisual.start,
               activeVisual.end,
               activeVisual.transitionEnd.duration,
@@ -263,18 +380,56 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     ...getEffectStyle(activeVisual?.fx),
     opacity: transitionOpacity,
   };
+  const activeVideoMedia =
+    activeVideo != null ? mediaElements[activeVideo.id] : undefined;
+
+  const mediaAspectRatio =
+    activeVideoMedia instanceof HTMLVideoElement &&
+    activeVideoMedia.videoWidth > 0 &&
+    activeVideoMedia.videoHeight > 0
+      ? activeVideoMedia.videoWidth / activeVideoMedia.videoHeight
+      : imageAspectRatio;
+
+  useEffect(() => {
+    if (activeImageRef.current) {
+      const { naturalWidth, naturalHeight } = activeImageRef.current;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        setImageAspectRatio(naturalWidth / naturalHeight);
+      }
+    }
+  }, [activeImage?.id, activeVisualPath]);
+
+  useEffect(() => {
+    if (isPlaying || !activeVideo) {
+      return;
+    }
+    const media = mediaElements[activeVideo.id];
+    if (!media) {
+      return;
+    }
+    const trimStart =
+      typeof activeVideo.trimStart === "number" &&
+      Number.isFinite(activeVideo.trimStart)
+        ? activeVideo.trimStart
+        : 0;
+    const expectedTime = trimStart + (previewTime - activeVideo.start);
+    if (Math.abs(media.currentTime - expectedTime) > 0.033) {
+      setMediaCurrentTime(media, expectedTime);
+    }
+  }, [activeVideo, isPlaying, mediaElements, previewTime]);
 
   return (
-    <div className="h-full w-full bg-slate-950 flex flex-col relative overflow-hidden shadow-inner items-center shrink-0">
-      <div className="flex-1 w-full flex flex-col mx-auto h-full">
+    <div className="relative flex h-full w-full shrink-0 flex-col items-center overflow-hidden bg-slate-950 shadow-inner">
+      <div className="mx-auto flex h-full w-full flex-1 flex-col">
         <div
           ref={previewContainerRef}
-          className="flex-1 flex items-center justify-center relative p-0 overflow-hidden bg-slate-900/10"
+          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/10 p-0"
         >
           <div
-            className={`${ratioStyles[aspectRatio]} bg-slate-900 shadow-[0_0_120px_rgba(0,0,0,1)] rounded-none overflow-hidden flex flex-col relative group/preview transition-all duration-500`}
+            ref={previewStageRef}
+            className={`${ratioStyles[aspectRatio]} group/preview relative flex flex-col overflow-visible rounded-none bg-slate-900 shadow-[0_0_120px_rgba(0,0,0,1)] transition-all duration-500`}
           >
-            <div className="absolute w-0 h-0 overflow-hidden opacity-0 pointer-events-none">
+            <div className="pointer-events-none absolute h-0 w-0 overflow-hidden opacity-0">
               {elements.map((el) => {
                 const assetPath = getElementAssetPath(project, el);
                 if (el.type === "audio" && assetPath) {
@@ -285,12 +440,11 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
                   return (
                     <audio
                       key={el.id}
-                      src={mediaSrc}
                       preload="auto"
-                      ref={(ref) => {
-                        if (ref) mediaRefs.current[el.id] = ref;
-                        else delete mediaRefs.current[el.id];
-                      }}
+                      ref={(ref) =>
+                        updateMediaRegistry(mediaElements, el.id, ref)
+                      }
+                      src={mediaSrc}
                     />
                   );
                 }
@@ -298,91 +452,142 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
               })}
             </div>
 
-            <div className="flex-1 flex items-center justify-center bg-black">
-              {activeVideo &&
-              activeVisualPath &&
-              toMediaSrc(activeVisualPath, mediaServerInfo) ? (
-                <video
-                  src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                  ref={(ref) => {
-                    // eslint-disable-next-line react-hooks/immutability
-                    if (ref) mediaRefs.current[activeVideo.id] = ref;
-                    else delete mediaRefs.current[activeVideo.id];
-                  }}
-                  className="w-full h-full object-cover"
-                  style={visualStyle}
-                  muted={isMuted}
-                  playsInline
-                />
-              ) : activeImage &&
+            <div className="absolute inset-0 overflow-hidden">
+              <div className="relative flex h-full flex-1 bg-black">
+                {activeVideo &&
                 activeVisualPath &&
                 toMediaSrc(activeVisualPath, mediaServerInfo) ? (
-                <img
-                  src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                  className="w-full h-full object-cover animate-in fade-in"
-                  style={visualStyle}
-                  alt={activeImage.name ?? "scene"}
-                />
-              ) : (
-                <ImageIcon size={60} className="text-slate-800 opacity-20" />
-              )}
-            </div>
-            {captionText && (
-              <div
-                className="absolute inset-0 z-20 pointer-events-none flex px-4 py-6"
-                style={captionPosition}
-              >
-                <span
-                  className={clsx(
-                    "inline-block px-3 py-1.5 rounded-lg text-[11px] font-bold tracking-tight line-clamp-2 leading-[1.625em]",
-                    activeCaptionStyle?.backgroundColor &&
-                      "shadow-2xl border border-white/5",
-                  )}
-                  style={{
-                    width: "-webkit-fill-available",
-                    background:
-                      activeCaptionStyle?.backgroundEnabled === false
-                        ? "transparent"
-                        : (activeCaptionStyle?.backgroundColor ?? "#000000"),
-                    color: activeCaptionStyle?.color ?? "#FFFFFF",
-                    fontSize: `${activeCaptionStyle?.fontSize ?? 11}px`,
-                    fontFamily: activeCaptionStyle?.fontFamily ?? "Arial",
-                    textAlign: activeCaptionStyle?.textAlign ?? "center",
-                    whiteSpace: captionWrap ? "normal" : "nowrap",
-                    maxWidth: captionWrap ? "90%" : "none",
-                    minHeight: `calc(2 * 1.625em + 0.375rem * 2)`,
-                  }}
-                >
-                  {captionText}
-                </span>
-              </div>
-            )}
-            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/preview:opacity-100 transition-opacity bg-black/30 z-30">
-              <button
-                onClick={() => setIsPlaying(!isPlaying)}
-                className="w-16 h-16 bg-white/10 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white shadow-2xl active:scale-90 transition-transform"
-              >
-                {isPlaying ? (
-                  <Pause size={32} />
+                  effectiveVisualLayout ? (
+                    <div
+                      ref={(ref) => {
+                        activeVisualContentRef.current = ref;
+                      }}
+                      className="absolute overflow-hidden"
+                      style={getLayoutBoxStyle(effectiveVisualLayout)}
+                    >
+                      <video
+                        ref={(ref) =>
+                          updateMediaRegistry(
+                            mediaElements,
+                            activeVideo.id,
+                            ref,
+                          )
+                        }
+                        className="h-full w-full object-cover"
+                        muted={isMuted}
+                        playsInline
+                        src={toMediaSrc(activeVisualPath, mediaServerInfo)}
+                        style={visualStyle}
+                      />
+                    </div>
+                  ) : (
+                    <video
+                      ref={(ref) => {
+                        updateMediaRegistry(mediaElements, activeVideo.id, ref);
+                        activeVisualContentRef.current = ref;
+                      }}
+                      className="h-full w-full object-cover"
+                      muted={isMuted}
+                      playsInline
+                      src={toMediaSrc(activeVisualPath, mediaServerInfo)}
+                      style={visualStyle}
+                    />
+                  )
+                ) : activeImage &&
+                  activeVisualPath &&
+                  toMediaSrc(activeVisualPath, mediaServerInfo) ? (
+                  effectiveVisualLayout ? (
+                    <div
+                      ref={(ref) => {
+                        activeVisualContentRef.current = ref;
+                      }}
+                      className="absolute overflow-hidden"
+                      style={getLayoutBoxStyle(effectiveVisualLayout)}
+                    >
+                      <img
+                        ref={activeImageRef}
+                        alt={activeImage.name ?? "scene"}
+                        className="h-full w-full animate-in object-fill fade-in"
+                        src={toMediaSrc(activeVisualPath, mediaServerInfo)}
+                        style={visualStyle}
+                      />
+                    </div>
+                  ) : (
+                    <img
+                      ref={(ref) => {
+                        activeImageRef.current = ref;
+                        activeVisualContentRef.current = ref;
+                      }}
+                      alt={activeImage.name ?? "scene"}
+                      className="h-full w-full animate-in object-cover fade-in"
+                      src={toMediaSrc(activeVisualPath, mediaServerInfo)}
+                      style={visualStyle}
+                    />
+                  )
                 ) : (
-                  <Play size={32} className="ml-1" />
+                  <div
+                    ref={(ref) => {
+                      activeVisualContentRef.current = ref;
+                    }}
+                    className="flex h-full w-full items-center justify-center"
+                  >
+                    <ImageIcon
+                      size={60}
+                      className="text-slate-800 opacity-20"
+                    />
+                  </div>
                 )}
-              </button>
+              </div>
+
+              {captionText ? (
+                <CaptionRenderer
+                  contentRef={activeCaptionContentRef}
+                  layout={
+                    hasRenderableCaptionLayout
+                      ? effectiveCaptionLayout
+                      : undefined
+                  }
+                  positionStyle={captionPosition}
+                  style={activeCaptionStyle}
+                  text={captionText}
+                />
+              ) : null}
             </div>
+
+            <PreviewEditorLayer
+              captionContentRef={activeCaptionContentRef}
+              captionElement={activeCaption ?? null}
+              draftLayout={activeDraftLayout}
+              mediaAspectRatio={mediaAspectRatio}
+              onCommitLayout={(elementId, layout) => {
+                onUpdateElement(elementId, {
+                  style: {
+                    layout,
+                  },
+                });
+              }}
+              previewStageRef={previewStageRef}
+              setDraftLayout={setDraftLayout}
+              visualContentRef={activeVisualContentRef}
+              visualElement={activeVisual ?? null}
+            />
           </div>
         </div>
-        <div className="h-10 bg-slate-900/95 border-t border-slate-800 flex items-center justify-between px-4 backdrop-blur-md w-full shrink-0">
+        <div className="flex h-10 w-full shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900/95 px-4 backdrop-blur-md">
           <div className="flex items-center gap-4">
             <PreviewTransport
-              isPlaying={isPlaying}
-              onTogglePlay={() => setIsPlaying(!isPlaying)}
               isMuted={isMuted}
-              onToggleMute={onToggleMute}
-              onToggleFullscreen={onToggleFullscreen}
+              isPlaying={isPlaying}
+              onToggleFullscreen={() => void onToggleFullscreen?.()}
+              onToggleMute={() => onToggleMute?.()}
+              onTogglePlay={() => setIsPlaying?.(!isPlaying)}
             />
-            <TimecodeDisplay currentTime={currentTime} duration={duration} />
-            <div className="h-4 w-px bg-slate-800 mx-1" />
-            <AspectRatioSelect value={aspectRatio} onChange={setAspectRatio} />
+            <TimecodeDisplay currentTime={previewTime} duration={duration} />
+            <div className="mx-1 h-4 w-px bg-slate-800" />
+            <AspectRatioSelect
+              onChange={(value) => setAspectRatio?.(value)}
+              value={aspectRatio}
+            />
           </div>
         </div>
       </div>

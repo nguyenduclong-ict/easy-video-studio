@@ -241,6 +241,14 @@ declare global {
           deletedFile?: boolean;
           error?: string;
         }>;
+        rename_library_asset(
+          assetId: string,
+          newName: string,
+        ): Promise<{
+          success: boolean;
+          data?: LibraryAsset;
+          error?: string;
+        }>;
         import_library_asset_to_project(
           assetId: string,
           project: string,
@@ -350,6 +358,9 @@ export const pyApi = {
   },
   async removeLibraryAsset(assetId: string) {
     return await getBridgeApi().remove_library_asset(assetId);
+  },
+  async renameLibraryAsset(assetId: string, newName: string) {
+    return await getBridgeApi().rename_library_asset(assetId, newName);
   },
   async importLibraryAssetToProject(assetId: string, project: Project) {
     return await getBridgeApi().import_library_asset_to_project(

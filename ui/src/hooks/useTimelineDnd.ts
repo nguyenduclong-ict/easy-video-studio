@@ -28,12 +28,9 @@ import {
 } from "../utils/timeline";
 import { computeTimelineSnap } from "../utils/timelineSnap";
 import { filesToUploads } from "../utils/uploads";
-import type {
-  DragPreviewState,
-  SnapGuideState,
-  TrackContextMenuState,
-} from "./aiStudio/appShared";
+import type { DragPreviewState, SnapGuideState } from "./aiStudio/appShared";
 import { useI18n } from "../i18n";
+import { useTimelineEditorStore } from "../stores/timelineEditorStore";
 
 interface UseTimelineDndOptions {
   activeLibraryDragPayload: Record<string, unknown> | null;
@@ -93,9 +90,13 @@ export function useTimelineDnd({
   tracksContainerRef,
 }: UseTimelineDndOptions) {
   const { t } = useI18n();
-  const [trackContextMenu, setTrackContextMenu] =
-    useState<TrackContextMenuState | null>(null);
   const [snapGuide, setSnapGuide] = useState<SnapGuideState | null>(null);
+  const trackContextMenu = useTimelineEditorStore(
+    (state) => state.trackContextMenu,
+  );
+  const setTrackContextMenu = useTimelineEditorStore(
+    (state) => state.setTrackContextMenu,
+  );
 
   const getTrackById = useCallback(
     (trackId: string) =>
@@ -106,7 +107,10 @@ export function useTimelineDnd({
   const canDropKindOnTrack = useCallback(
     (kind: Exclude<TrackKind, null>, trackId: string) => {
       const track = getTrackById(trackId);
-      return Boolean(track) && (track.kind === null || track.kind === kind);
+      if (!track) {
+        return false;
+      }
+      return track.kind === null || track.kind === kind;
     },
     [getTrackById],
   );
@@ -153,7 +157,7 @@ export function useTimelineDnd({
     setDragPreview(null);
     setTrackContextMenu(null);
     setSnapGuide(null);
-  }, [setDragPreview]);
+  }, [setDragPreview, setTrackContextMenu]);
 
   const getSnappedRange = useCallback(
     (
@@ -593,7 +597,7 @@ export function useTimelineDnd({
         kind: track.kind,
       });
     },
-    [getDropStartTime, getTrackById],
+    [getDropStartTime, getTrackById, setTrackContextMenu],
   );
 
   const handleDeleteTrack = useCallback(
@@ -811,7 +815,7 @@ export function useTimelineDnd({
     return () => {
       window.removeEventListener("click", closeMenu);
     };
-  }, [trackContextMenu]);
+  }, [setTrackContextMenu, trackContextMenu]);
 
   return {
     bulkUpdateElements,

@@ -12,12 +12,30 @@ export interface ElementTransition {
 }
 
 export interface ElementStyle {
+  layout?: {
+    xPct: number;
+    yPct: number;
+    widthPct?: number;
+    heightPct?: number;
+  };
+  backgroundMode?: "box" | "per-line";
+  backgroundPaddingX?: number;
+  backgroundPaddingY?: number;
+  backgroundRadius?: number;
   position?: "center" | "top" | "bottom" | "left" | "right" | [number, number];
   size?: [number, number] | number;
   opacity?: number;
   color?: string;
   fontSize?: number;
   fontFamily?: string;
+  shadowBlur?: number;
+  shadowColor?: string;
+  shadowEnabled?: boolean;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  strokeColor?: string;
+  strokeEnabled?: boolean;
+  strokeWidth?: number;
   backgroundEnabled?: boolean;
   backgroundColor?: string;
   backgroundWrap?: boolean;

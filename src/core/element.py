@@ -7,7 +7,18 @@ class AudioConfig(BaseModel):
     fadeOut: Optional[float] = None
 
 
+class LayoutConfig(BaseModel):
+    xPct: float
+    yPct: float
+    widthPct: Optional[float] = None
+    heightPct: Optional[float] = None
+
+
 class StyleConfig(BaseModel):
+    backgroundMode: Optional[Literal["box", "per-line"]] = None
+    backgroundPaddingX: Optional[int] = None
+    backgroundPaddingY: Optional[int] = None
+    backgroundRadius: Optional[int] = None
     # Tuple support in frontend -> list in python
     position: Optional[
         Union[
@@ -19,11 +30,20 @@ class StyleConfig(BaseModel):
     color: Optional[str] = None
     fontSize: Optional[int] = None
     fontFamily: Optional[str] = None
+    shadowBlur: Optional[int] = None
+    shadowColor: Optional[str] = None
+    shadowEnabled: Optional[bool] = None
+    shadowOffsetX: Optional[int] = None
+    shadowOffsetY: Optional[int] = None
+    strokeColor: Optional[str] = None
+    strokeEnabled: Optional[bool] = None
+    strokeWidth: Optional[int] = None
     backgroundEnabled: Optional[bool] = None
     backgroundColor: Optional[str] = None
     backgroundWrap: Optional[bool] = None
     textEffect: Optional[Literal["full", "word-by-word"]] = None
     textAlign: Optional[Literal["left", "center", "right"]] = None
+    layout: Optional[LayoutConfig] = None
 
 
 class TransitionConfig(BaseModel):

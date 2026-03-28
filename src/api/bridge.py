@@ -275,126 +275,144 @@ class Api:
         job_id: str,
         aspect_ratio: str | None,
     ) -> None:
-        while True:
-            work_item: dict | None = None
+        worker_registered = False
+        try:
             with self._image_jobs_lock:
                 job = self._image_jobs.get(job_id)
                 if not job:
                     return
-                for item_id in job.get("order", []):
-                    item = job["items"][item_id]
-                    if item.get("state") != "queued":
-                        continue
-                    if item.get("cancelRequested") or job.get("cancelled"):
-                        item["state"] = "cancelled"
-                        self._emit_image_event(
-                            "image-item-cancelled",
-                            {"jobId": job_id, "itemId": item_id},
-                        )
-                        continue
-                    item["state"] = "generating"
-                    work_item = {
-                        "index": item["index"],
-                        "itemId": item_id,
-                        "summary": item["summary"],
-                        "tempDir": job.get("tempDir"),
-                    }
-                    break
-            if work_item is None:
-                return
+                job["activeWorkers"] = max(0, int(job.get("activeWorkers", 0))) + 1
+                worker_registered = True
 
-            item_id = str(work_item["itemId"])
-            self._emit_image_event(
-                "image-item-generating",
-                {"jobId": job_id, "itemId": item_id},
-            )
-
-            try:
-                suggestion = ai_search.generate_image_suggestion(
-                    summary_item=work_item["summary"],
-                    index=int(work_item["index"]),
-                    aspect_ratio=aspect_ratio,
-                    temp_dir=str(work_item["tempDir"]),
-                )
-                self._allow_media_path(suggestion.get("url"))
-                self._allow_media_path(suggestion.get("thumbnailUrl"))
-            except Exception as exc:
+            while True:
+                work_item: dict | None = None
                 with self._image_jobs_lock:
                     job = self._image_jobs.get(job_id)
                     if not job:
                         return
-                    item = job["items"].get(item_id)
-                    if not item:
-                        return
-                    if item.get("cancelRequested") or job.get("cancelled"):
+                    for item_id in job.get("order", []):
+                        item = job["items"][item_id]
+                        if item.get("state") != "queued":
+                            continue
+                        if item.get("cancelRequested") or job.get("cancelled"):
+                            item["state"] = "cancelled"
+                            self._emit_image_event(
+                                "image-item-cancelled",
+                                {"jobId": job_id, "itemId": item_id},
+                            )
+                            continue
+                        item["state"] = "generating"
+                        work_item = {
+                            "index": item["index"],
+                            "itemId": item_id,
+                            "summary": item["summary"],
+                            "tempDir": job.get("tempDir"),
+                        }
+                        break
+                if work_item is None:
+                    return
+
+                item_id = str(work_item["itemId"])
+                self._emit_image_event(
+                    "image-item-generating",
+                    {"jobId": job_id, "itemId": item_id},
+                )
+
+                try:
+                    suggestion = ai_search.generate_image_suggestion(
+                        summary_item=work_item["summary"],
+                        index=int(work_item["index"]),
+                        aspect_ratio=aspect_ratio,
+                        temp_dir=str(work_item["tempDir"]),
+                    )
+                    self._allow_media_path(suggestion.get("url"))
+                    self._allow_media_path(suggestion.get("thumbnailUrl"))
+                except Exception as exc:
+                    with self._image_jobs_lock:
+                        job = self._image_jobs.get(job_id)
+                        if not job:
+                            return
+                        item = job["items"].get(item_id)
+                        if not item:
+                            return
+                        if item.get("cancelRequested") or job.get("cancelled"):
+                            item["state"] = "cancelled"
+                            event_name = "image-item-cancelled"
+                            event_payload = {"jobId": job_id, "itemId": item_id}
+                        else:
+                            item["state"] = "failed"
+                            item["error"] = str(exc)
+                            event_name = "image-item-failed"
+                            event_payload = {
+                                "jobId": job_id,
+                                "itemId": item_id,
+                                "error": str(exc),
+                            }
+                    self._emit_image_event(event_name, event_payload)
+                    continue
+
+                delete_paths: list[str] = []
+                event_name: str | None = None
+                event_payload: dict | None = None
+                with self._image_jobs_lock:
+                    job = self._image_jobs.get(job_id)
+                    job_cancelled = bool(job.get("cancelled")) if job else False
+                    if not job:
+                        delete_paths.extend(
+                            [
+                                path
+                                for path in (
+                                    suggestion.get("url"),
+                                    suggestion.get("thumbnailUrl"),
+                                )
+                                if isinstance(path, str)
+                            ]
+                        )
+                        item = None
+                    else:
+                        item = job["items"].get(item_id)
+                    if item is None:
+                        pass
+                    elif item.get("cancelRequested") or job_cancelled:
                         item["state"] = "cancelled"
+                        delete_paths.extend(
+                            [
+                                path
+                                for path in (
+                                    suggestion.get("url"),
+                                    suggestion.get("thumbnailUrl"),
+                                )
+                                if isinstance(path, str)
+                            ]
+                        )
                         event_name = "image-item-cancelled"
                         event_payload = {"jobId": job_id, "itemId": item_id}
                     else:
-                        item["state"] = "failed"
-                        item["error"] = str(exc)
-                        event_name = "image-item-failed"
+                        item["state"] = "done"
+                        item["suggestion"] = suggestion
+                        event_name = "image-item-done"
                         event_payload = {
                             "jobId": job_id,
                             "itemId": item_id,
-                            "error": str(exc),
+                            "suggestion": suggestion,
                         }
-                self._emit_image_event(event_name, event_payload)
-                continue
-
-            delete_paths: list[str] = []
-            event_name: str | None = None
-            event_payload: dict | None = None
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                job_cancelled = bool(job.get("cancelled")) if job else False
-                if not job:
-                    delete_paths.extend(
-                        [
-                            path
-                            for path in (
-                                suggestion.get("url"),
-                                suggestion.get("thumbnailUrl"),
-                            )
-                            if isinstance(path, str)
-                        ]
-                    )
-                    item = None
-                else:
-                    item = job["items"].get(item_id)
-                if item is None:
-                    pass
-                elif item.get("cancelRequested") or job_cancelled:
-                    item["state"] = "cancelled"
-                    delete_paths.extend(
-                        [
-                            path
-                            for path in (
-                                suggestion.get("url"),
-                                suggestion.get("thumbnailUrl"),
-                            )
-                            if isinstance(path, str)
-                        ]
-                    )
-                    event_name = "image-item-cancelled"
-                    event_payload = {"jobId": job_id, "itemId": item_id}
-                else:
-                    item["state"] = "done"
-                    item["suggestion"] = suggestion
-                    event_name = "image-item-done"
-                    event_payload = {
-                        "jobId": job_id,
-                        "itemId": item_id,
-                        "suggestion": suggestion,
-                    }
-            for path in delete_paths:
-                if os.path.isfile(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-            if item is not None and event_name and event_payload:
-                self._emit_image_event(event_name, event_payload)
+                for path in delete_paths:
+                    if os.path.isfile(path):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+                if item is not None and event_name and event_payload:
+                    self._emit_image_event(event_name, event_payload)
+        finally:
+            if worker_registered:
+                with self._image_jobs_lock:
+                    job = self._image_jobs.get(job_id)
+                    if job:
+                        job["activeWorkers"] = max(
+                            0,
+                            int(job.get("activeWorkers", 1)) - 1,
+                        )
 
     def _run_image_generation_job(
         self,
@@ -822,6 +840,12 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+    def rename_library_asset(self, asset_id: str, new_name: str):
+        try:
+            return library.rename_library_asset(asset_id, new_name)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def import_srt(self):
         path = self.open_file_dialog(
             file_types=("SRT files (*.srt)", "All files (*.*)"),
@@ -1067,6 +1091,8 @@ class Api:
                     "tempDir": None,
                     "aspectRatio": aspect_ratio,
                     "outputLanguage": output_language,
+                    "parallelism": max(1, int(parallelism or 1)),
+                    "activeWorkers": 0,
                     "items": {},
                     "order": [],
                     "error": None,
@@ -1143,6 +1169,7 @@ class Api:
         try:
             delete_paths: list[str] = []
             aspect_ratio: str | None = None
+            should_start_worker = False
             with self._image_jobs_lock:
                 job = self._image_jobs.get(job_id)
                 if not job:
@@ -1169,18 +1196,22 @@ class Api:
                 job["cancelled"] = False
                 job["status"] = "running"
                 aspect_ratio = job.get("aspectRatio")
+                active_workers = max(0, int(job.get("activeWorkers", 0)))
+                parallelism = max(1, int(job.get("parallelism", 1)))
+                should_start_worker = active_workers < parallelism
             for path in delete_paths:
                 if os.path.isfile(path):
                     try:
                         os.remove(path)
                     except OSError:
                         pass
-            worker = threading.Thread(
-                target=self._retry_image_item_worker,
-                args=(job_id, aspect_ratio),
-                daemon=True,
-            )
-            worker.start()
+            if should_start_worker:
+                worker = threading.Thread(
+                    target=self._retry_image_item_worker,
+                    args=(job_id, aspect_ratio),
+                    daemon=True,
+                )
+                worker.start()
             return {"success": True}
         except Exception as exc:
             return {"success": False, "error": str(exc)}

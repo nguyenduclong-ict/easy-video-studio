@@ -300,7 +300,23 @@ export function useImageGenerationState({
     const res = await pyApi.retryImageItem(jobId, itemId);
     if (!res.success) {
       setAiTaskError(res.error ?? t("Could not regenerate this image."));
+      return;
     }
+    setAiTaskError(null);
+    setIsImageGenerating(true);
+    setImageGenerationPhase("generating");
+    setImageGenerationItems((prev) =>
+      prev.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              generationState: "queued",
+              suggestion: null,
+              error: null,
+            }
+          : item,
+      ),
+    );
   }
 
   async function cancelAndCloseImageFeature(closeAiFeature: () => void) {

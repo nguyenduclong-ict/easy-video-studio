@@ -1,5 +1,5 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import "./App.css";
 import {
   AIStudioModal,
@@ -16,18 +16,15 @@ import {
 } from "./components";
 import { pyApi } from "./api";
 import {
-  type DragAvatarState,
-  type DragPreviewState,
   useAIStudio,
   useEditorSettings,
   useLibraryManager,
   usePlaybackController,
   useProjectSession,
   useTimeline,
+  useTimelineViewportController,
   useTimelineDnd,
 } from "./hooks";
-import type { ProjectElement } from "./types";
-import type { AiFeature } from "./hooks/aiStudio/appShared";
 import {
   removeProjectAssetRecord,
   upsertProjectAssets,
@@ -35,44 +32,44 @@ import {
 import { captionsToSrt, copyTextToClipboard } from "./utils/captions";
 import { filesToUploads } from "./utils/uploads";
 import { useI18n } from "./i18n";
+import { useAiStudioStore } from "./stores/aiStudioStore";
+import { useLibraryStore } from "./stores/libraryStore";
+import { usePlaybackStore } from "./stores/playbackStore";
+import { useProjectSessionStore } from "./stores/projectSessionStore";
+import { useSettingsStore } from "./stores/settingsStore";
+import { useTimelineEditorStore } from "./stores/timelineEditorStore";
 
 const App = () => {
   const { locale, setLocale, t } = useI18n();
   const MIN_SIDEBAR_WIDTH = 320;
   const MIN_PREVIEW_WIDTH = 420;
   const MIN_INSPECTOR_WIDTH = 260;
-  const [leftSidebarTab, setLeftSidebarTab] = useState<"library" | "assets">(
-    "assets",
+  const selectedIds = useTimelineEditorStore((state) => state.selectedIds);
+  const setSelectedIds = useTimelineEditorStore(
+    (state) => state.setSelectedIds,
   );
-  const [libraryFilter, setLibraryFilter] = useState<
-    "image" | "video" | "audio" | "effect" | "transition"
-  >("image");
-  const [assetsFilter, setAssetsFilter] = useState<
-    "script" | "all" | "image" | "video" | "audio"
-  >("script");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectionBox, setSelectionBox] = useState<{
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-  } | null>(null);
-  const [activeInteraction, setActiveInteraction] = useState<string | null>(
-    null,
+  const selectionBox = useTimelineEditorStore((state) => state.selectionBox);
+  const setSelectionBox = useTimelineEditorStore(
+    (state) => state.setSelectionBox,
   );
-  const [draftElement, setDraftElement] = useState<ProjectElement | null>(null);
-  const [draftElements, setDraftElements] = useState<ProjectElement[] | null>(
-    null,
+  const setActiveInteraction = useTimelineEditorStore(
+    (state) => state.setActiveInteraction,
   );
-  const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
-  const [dragAvatar, setDragAvatar] = useState<DragAvatarState | null>(null);
-  const [isAiMenuOpen, setIsAiMenuOpen] = useState(false);
+  const draftElement = useTimelineEditorStore((state) => state.draftElement);
+  const setDraftElement = useTimelineEditorStore(
+    (state) => state.setDraftElement,
+  );
+  const draftElements = useTimelineEditorStore((state) => state.draftElements);
+  const setDraftElements = useTimelineEditorStore(
+    (state) => state.setDraftElements,
+  );
+  const setDragPreview = useTimelineEditorStore(
+    (state) => state.setDragPreview,
+  );
 
   const aiMenuRef = useRef<HTMLDivElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
-  const playheadRef = useRef<HTMLDivElement | null>(null);
-  const syncPlayheadPreviewRef = useRef<((time: number) => void) | null>(null);
 
   const settings = useEditorSettings();
   const projectSession = useProjectSession();
@@ -102,18 +99,22 @@ const App = () => {
     tracksContainerRef,
   });
 
+  const { handleRulerMouseDown } = useTimelineViewportController({
+    currentTime: playback.currentTime,
+    duration: projectSession.duration,
+    setCurrentTime: playback.setCurrentTime,
+    tracksContainerRef,
+  });
+
   const {
     handleInteractionStart,
-    handleRulerMouseDown,
     handleTimelineMouseDown,
     snapGuide: interactionSnapGuide,
   } = useTimeline({
     project: projectSession.project,
     timelineTracks: projectSession.timelineTracks,
-    duration: projectSession.duration,
     currentTime: playback.currentTime,
     tracksContainerRef,
-    playheadRef,
     selectionBox,
     setSelectionBox,
     setSelectedIds,
@@ -121,10 +122,7 @@ const App = () => {
     setDraftElements,
     setProject: projectSession.setProject,
     setActiveInteraction,
-    setCurrentTime: playback.setCurrentTime,
-    syncPlayheadPreview: (time) => syncPlayheadPreviewRef.current?.(time),
     setDragPreview,
-    setDragAvatar,
     draftElement,
     draftElements,
     generateTrackId: projectSession.generateTrackId,
@@ -138,37 +136,12 @@ const App = () => {
     [projectSession.project?.elements, selectedIds],
   );
 
-  const areSelectedSameType = useMemo(() => {
-    if (selectedIds.length <= 1) return true;
-    const firstType = selectedElements[0]?.type;
-    return selectedElements.every((el) => el.type === firstType);
-  }, [selectedElements, selectedIds]);
-
   const selectedElementData = useMemo(() => {
     if (draftElement && selectedIds.includes(draftElement.id)) {
       return draftElement;
     }
     return selectedElements[0];
   }, [draftElement, selectedElements, selectedIds]);
-
-  const isVisualSelected = useMemo(
-    () =>
-      selectedIds.length > 0 &&
-      selectedElements.every(
-        (el) => el.type === "image" || el.type === "video",
-      ),
-    [selectedElements, selectedIds],
-  );
-
-  const canSplitSelected = useMemo(
-    () =>
-      selectedElements.some(
-        (element) =>
-          playback.currentTime > element.start + 0.001 &&
-          playback.currentTime < element.end - 0.001,
-      ),
-    [playback.currentTime, selectedElements],
-  );
 
   const aiStudio = useAIStudio({
     aiGenConfig: settings.aiGenConfig,
@@ -186,13 +159,160 @@ const App = () => {
     setProject: projectSession.setProject,
   });
 
+  useEffect(() => {
+    useProjectSessionStore.getState().syncProjectSession({
+      applyProjectUpdate: projectSession.applyProjectUpdate,
+      aspectRatio: projectSession.aspectRatio,
+      closeProject: projectSession.closeProject,
+      duration: projectSession.duration,
+      generateTrackId: projectSession.generateTrackId,
+      handleBrowseProjectDirectory: projectSession.handleBrowseProjectDirectory,
+      handleExportVideo: projectSession.handleExportVideo,
+      handleLoadProject: projectSession.handleLoadProject,
+      handleOpenFolder: projectSession.handleOpenFolder,
+      handleSaveProject: projectSession.handleSaveProject,
+      handleStartNewProject: projectSession.handleStartNewProject,
+      isCreatingProject: projectSession.isCreatingProject,
+      isNewProjectModalOpen: projectSession.isNewProjectModalOpen,
+      isProjectMenuOpen: projectSession.isProjectMenuOpen,
+      isRendering: projectSession.isRendering,
+      newProjectName: projectSession.newProjectName,
+      newProjectPath: projectSession.newProjectPath,
+      newProjectRatio: projectSession.newProjectRatio,
+      openRecentProject: projectSession.openRecentProject,
+      playbackEnd: projectSession.playbackEnd,
+      project: projectSession.project,
+      recentProjects: projectSession.recentProjects,
+      saveStatus: projectSession.saveStatus,
+      setAspectRatio: projectSession.setAspectRatio,
+      setIsNewProjectModalOpen: projectSession.setIsNewProjectModalOpen,
+      setIsProjectMenuOpen: projectSession.setIsProjectMenuOpen,
+      setNewProjectName: projectSession.setNewProjectName,
+      setNewProjectPath: projectSession.setNewProjectPath,
+      setNewProjectRatio: projectSession.setNewProjectRatio,
+      setProject: projectSession.setProject,
+      timelineTracks: projectSession.timelineTracks,
+    });
+  }, [projectSession]);
+
+  useEffect(() => {
+    useSettingsStore.getState().syncSettings({
+      aiGenConfig: settings.aiGenConfig,
+      audioGenParams: settings.audioGenParams,
+      captionParams: settings.captionParams,
+      editorLayout: settings.editorLayout,
+      featureConfig: settings.featureConfig,
+      handleAddProvider: settings.handleAddProvider,
+      handleSaveSettings: settings.handleSaveSettings,
+      isSettingsModalOpen: settings.isSettingsModalOpen,
+      providers: settings.providers,
+      setAiGenConfig: settings.setAiGenConfig,
+      setAudioGenParams: settings.setAudioGenParams,
+      setCaptionParams: settings.setCaptionParams,
+      setEditorLayout: settings.setEditorLayout,
+      setFeatureConfig: settings.setFeatureConfig,
+      setIsSettingsModalOpen: settings.setIsSettingsModalOpen,
+      setProviders: settings.setProviders,
+      setSettingsTab: settings.setSettingsTab,
+      setUiLanguage: settings.setUiLanguage,
+      settingsTab: settings.settingsTab,
+      settingsToast: settings.settingsToast,
+      uiLanguage: settings.uiLanguage,
+      updateProvider: settings.updateProvider,
+    });
+  }, [settings]);
+
+  useEffect(() => {
+    usePlaybackStore.getState().syncPlayback({
+      currentTime: playback.currentTime,
+      isPlaying: playback.isPlaying,
+      isPreviewMuted: playback.isPreviewMuted,
+      resetPlayback: playback.resetPlayback,
+      setCurrentTime: playback.setCurrentTime,
+      setIsPlaying: playback.setIsPlaying,
+      togglePreviewFullscreen: playback.togglePreviewFullscreen,
+      togglePreviewMute: playback.togglePreviewMute,
+    });
+  }, [playback]);
+
+  useEffect(() => {
+    useLibraryStore.getState().syncLibrary({
+      activeLibraryDragPayload: library.activeLibraryDragPayload,
+      clearActiveLibraryDragPayload: library.clearActiveLibraryDragPayload,
+      getDragPayload: library.getDragPayload,
+      getProjectAssetDragItem: library.getProjectAssetDragItem,
+      handleAddLibraryAssets: library.handleAddLibraryAssets,
+      handleLibraryDragEnd: library.handleLibraryDragEnd,
+      handleLibraryDragStart: library.handleLibraryDragStart,
+      handleRemoveLibraryAsset: library.handleRemoveLibraryAsset,
+      handleUploadLibraryFiles: library.handleUploadLibraryFiles,
+      libraryAssets: library.libraryAssets,
+      refreshLibraryAssets: library.refreshLibraryAssets,
+    });
+  }, [library]);
+
+  useEffect(() => {
+    useAiStudioStore.getState().syncAiStudio({
+      activeAiFeature: aiStudio.activeAiFeature,
+      aiSuggestions: aiStudio.aiSuggestions,
+      aiTaskError: aiStudio.aiTaskError,
+      cancelAndCloseImageFeature: aiStudio.cancelAndCloseImageFeature,
+      canRewriteCaptions: aiStudio.canRewriteCaptions,
+      cancelExtractTask: aiStudio.cancelExtractTask,
+      cancelVoiceTask: aiStudio.cancelVoiceTask,
+      captionRewriteItems: aiStudio.captionRewriteItems,
+      captionRewriteScriptDraft: aiStudio.captionRewriteScriptDraft,
+      captionRewriteStatusMessage: aiStudio.captionRewriteStatusMessage,
+      captionRewriteSrtDraft: aiStudio.captionRewriteSrtDraft,
+      captionStatusMessage: aiStudio.captionStatusMessage,
+      closeAiFeature: aiStudio.closeAiFeature,
+      extractSourceName: aiStudio.extractSourceName,
+      extractSourcePath: aiStudio.extractSourcePath,
+      extractStatusMessage: aiStudio.extractStatusMessage,
+      handleAITask: aiStudio.handleAITask,
+      handleAcceptAllCaptionRewriteItems:
+        aiStudio.handleAcceptAllCaptionRewriteItems,
+      handleAcceptAllSuggestions: aiStudio.handleAcceptAllSuggestions,
+      handleCancelImageGeneration: aiStudio.handleCancelImageGeneration,
+      handleCancelImageItem: aiStudio.handleCancelImageItem,
+      handleCaptionRewriteStatusChange:
+        aiStudio.handleCaptionRewriteStatusChange,
+      handleCloseImageConfirmCancel: aiStudio.handleCloseImageConfirmCancel,
+      handleImportCaptionRewriteItems: aiStudio.handleImportCaptionRewriteItems,
+      handleImportSuggestions: aiStudio.handleImportSuggestions,
+      handleRejectAllCaptionRewriteItems:
+        aiStudio.handleRejectAllCaptionRewriteItems,
+      handleRejectAllSuggestions: aiStudio.handleRejectAllSuggestions,
+      handleRetryImageItem: aiStudio.handleRetryImageItem,
+      handleSelectExtractSource: aiStudio.handleSelectExtractSource,
+      handleSuggestionStatusChange: aiStudio.handleSuggestionStatusChange,
+      imageGenerationItems: aiStudio.imageGenerationItems,
+      imageGenerationJobId: aiStudio.imageGenerationJobId,
+      imageGenerationPhase: aiStudio.imageGenerationPhase,
+      imagePromptDraft: aiStudio.imagePromptDraft,
+      imageSummaryFailedItems: aiStudio.imageSummaryFailedItems,
+      isAudioSelected: aiStudio.isAudioSelected,
+      isCaptionGenerating: aiStudio.isCaptionGenerating,
+      isCaptionRewriteRunning: aiStudio.isCaptionRewriteRunning,
+      isExtractRunning: aiStudio.isExtractRunning,
+      isImageGenerating: aiStudio.isImageGenerating,
+      isProcessingAI: aiStudio.isProcessingAI,
+      isVoiceGenerating: aiStudio.isVoiceGenerating,
+      openAiFeature: aiStudio.openAiFeature,
+      pendingCloseAfterCancel: aiStudio.pendingCloseAfterCancel,
+      refillCaptionRewriteDrafts: aiStudio.refillCaptionRewriteDrafts,
+      requestCloseAiFeature: aiStudio.requestCloseAiFeature,
+      reviewTask: aiStudio.reviewTask,
+      setCaptionRewriteScriptDraft: aiStudio.setCaptionRewriteScriptDraft,
+      setCaptionRewriteSrtDraft: aiStudio.setCaptionRewriteSrtDraft,
+      setImagePromptDraft: aiStudio.setImagePromptDraft,
+      showCloseImageConfirm: aiStudio.showCloseImageConfirm,
+      voiceStatusMessage: aiStudio.voiceStatusMessage,
+    });
+  }, [aiStudio]);
+
   function resetTransientTimelineState() {
-    setSelectionBox(null);
-    setActiveInteraction(null);
-    setDraftElement(null);
-    setDraftElements(null);
-    setDragPreview(null);
-    setDragAvatar(null);
+    useTimelineEditorStore.getState().resetTransientTimelineState();
     timelineDnd.clearTimelineOverlays();
   }
 
@@ -214,23 +334,6 @@ const App = () => {
     playback.resetPlayback();
     resetTransientTimelineState();
     await projectSession.openRecentProject(projData);
-  }
-
-  function handleCloseProject() {
-    playback.resetPlayback();
-    setSelectedIds([]);
-    resetTransientTimelineState();
-    library.clearActiveLibraryDragPayload();
-    projectSession.closeProject();
-  }
-
-  function handleLibraryDragEnd() {
-    library.handleLibraryDragEnd();
-    timelineDnd.clearTimelineOverlays();
-  }
-
-  function handleOpenAiFeature(feature: AiFeature) {
-    aiStudio.openAiFeature(feature);
   }
 
   async function handleAddProjectAssets(paths: string[]) {
@@ -364,38 +467,10 @@ const App = () => {
         settings.setEditorLayout((prev) => ({ ...prev, inspectorWidth }))
       }
       header={
-        <AppHeader
-          project={project}
-          saveStatus={projectSession.saveStatus}
-          activeAiFeature={aiStudio.activeAiFeature}
-          isAiMenuOpen={isAiMenuOpen}
-          isProjectMenuOpen={projectSession.isProjectMenuOpen}
-          setIsAiMenuOpen={setIsAiMenuOpen}
-          setIsProjectMenuOpen={projectSession.setIsProjectMenuOpen}
-          aiMenuRef={aiMenuRef}
-          projectMenuRef={projectMenuRef}
-          onOpenAiFeature={handleOpenAiFeature}
-          onSave={projectSession.handleSaveProject}
-          onExport={projectSession.handleExportVideo}
-          onOpenFolder={projectSession.handleOpenFolder}
-          onSettings={() => settings.setIsSettingsModalOpen(true)}
-          onCloseProject={handleCloseProject}
-        />
+        <AppHeader aiMenuRef={aiMenuRef} projectMenuRef={projectMenuRef} />
       }
       sidebar={
         <LeftSidebar
-          project={project}
-          setProject={projectSession.setProject}
-          leftSidebarTab={leftSidebarTab}
-          setLeftSidebarTab={setLeftSidebarTab}
-          libraryFilter={libraryFilter}
-          setLibraryFilter={setLibraryFilter}
-          assetsFilter={assetsFilter}
-          setAssetsFilter={setAssetsFilter}
-          onLibraryDragStart={library.handleLibraryDragStart}
-          onLibraryDragEnd={handleLibraryDragEnd}
-          libraryAssets={library.libraryAssets}
-          projectAssets={project.assets ?? []}
           onAddLibraryAssets={library.handleAddLibraryAssets}
           onUploadLibraryFiles={library.handleUploadLibraryFiles}
           onRemoveLibraryAsset={library.handleRemoveLibraryAsset}
@@ -406,28 +481,13 @@ const App = () => {
       }
       preview={
         <PreviewPanel
-          project={project}
-          currentTime={playback.currentTime}
-          isPlaying={playback.isPlaying}
-          setIsPlaying={playback.setIsPlaying}
-          aspectRatio={projectSession.aspectRatio}
-          setAspectRatio={projectSession.setAspectRatio}
-          duration={projectSession.duration}
           mediaRefs={playback.mediaRefs}
-          isMuted={playback.isPreviewMuted}
-          onToggleMute={playback.togglePreviewMute}
-          onToggleFullscreen={playback.togglePreviewFullscreen}
+          onUpdateElement={timelineDnd.updateElement}
           previewContainerRef={playback.previewContainerRef}
         />
       }
       inspector={
         <PropertyInspector
-          selectedIds={selectedIds}
-          selectedElements={selectedElements}
-          selectedElementData={selectedElementData}
-          draftElement={draftElement}
-          areSelectedSameType={areSelectedSameType}
-          isVisualSelected={isVisualSelected}
           onUpdateElement={timelineDnd.updateElement}
           onBulkUpdate={timelineDnd.bulkUpdateElements}
           onCopySelectedCaptionsAsText={handleCopySelectedCaptionsAsText}
@@ -436,35 +496,19 @@ const App = () => {
       }
       timeline={
         <Timeline
-          project={project}
-          timelineTracks={projectSession.timelineTracks}
-          duration={projectSession.duration}
-          currentTime={playback.currentTime}
-          selectedIds={selectedIds}
-          canSplitSelected={canSplitSelected}
-          selectionBox={selectionBox}
-          draftElement={draftElement}
-          draftElements={draftElements}
-          dragPreview={dragPreview}
-          dragAvatar={dragAvatar}
           snapGuide={snapGuide}
           tracksContainerRef={tracksContainerRef}
-          playheadRef={playheadRef}
-          onPlayheadPreviewSyncReady={(syncFn) => {
-            syncPlayheadPreviewRef.current = syncFn;
-          }}
-          activeInteraction={activeInteraction}
           onTimelineMouseDown={(e) => {
-            playback.setIsPlaying(false);
             handleTimelineMouseDown(e, setSelectionBox, setSelectedIds);
           }}
           onRulerMouseDown={(e) => {
             playback.setIsPlaying(false);
             handleRulerMouseDown(e);
           }}
-          onInteractionStart={(e, id, type) =>
-            handleInteractionStart(e, id, type, selectedIds)
-          }
+          onInteractionStart={(e, id, type) => {
+            playback.setIsPlaying(false);
+            handleInteractionStart(e, id, type, selectedIds);
+          }}
           onTrackDragOver={timelineDnd.handleTrackDragOver}
           onTrackDragLeave={timelineDnd.handleTrackDragLeave}
           onTrackDrop={timelineDnd.handleTrackDrop}

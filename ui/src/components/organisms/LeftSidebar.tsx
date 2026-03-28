@@ -15,33 +15,20 @@ import {
   LibraryFilterTabs,
   ScriptEditorPanel,
 } from "../molecules";
-import type { LibraryAsset, Project, ProjectAsset } from "../../types";
+import type { ProjectAsset } from "../../types";
 import { EFFECT_PRESETS, TRANSITION_PRESETS } from "../../utils/editorPresets";
 import { extractFilePaths } from "../../utils/dragFiles";
 import { toMediaSrc } from "../../utils/media";
-import type { SidebarMediaFilter } from "../molecules/left-sidebar/LibraryFilterTabs";
 import { useI18n } from "../../i18n";
+import { useAssetInspectorStore } from "../../stores/assetInspectorStore";
+import { useLibraryStore } from "../../stores/libraryStore";
+import { useProjectSessionStore } from "../../stores/projectSessionStore";
+import { useShellUiStore } from "../../stores/shellUiStore";
+import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
 
-type LeftSidebarTab = "library" | "assets";
-type LibraryFilter = Exclude<SidebarMediaFilter, "all" | "script">;
 type AssetFilter = "script" | "all" | "image" | "video" | "audio";
 
 interface LeftSidebarProps {
-  project: Project;
-  setProject: React.Dispatch<React.SetStateAction<Project | null>>;
-  leftSidebarTab: LeftSidebarTab;
-  setLeftSidebarTab: (v: LeftSidebarTab) => void;
-  libraryFilter: LibraryFilter;
-  setLibraryFilter: (v: LibraryFilter) => void;
-  assetsFilter: AssetFilter;
-  setAssetsFilter: (v: AssetFilter) => void;
-  onLibraryDragStart: (
-    e: React.DragEvent,
-    item: Record<string, unknown>,
-  ) => void;
-  onLibraryDragEnd: () => void;
-  libraryAssets: LibraryAsset[];
-  projectAssets: ProjectAsset[];
   onAddLibraryAssets: (
     kind: "image" | "video" | "audio",
     paths?: string[],
@@ -75,6 +62,8 @@ interface AssetContextMenuState {
 const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
 const VIDEO_EXTS = new Set([".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v"]);
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"]);
+const noopLibraryDragEnd = () => {};
+const noopLibraryDragStart = () => {};
 
 function inferMediaKindFromName(
   name: string | undefined,
@@ -122,18 +111,6 @@ const gridContainerStyle = {
 } as const;
 
 const LeftSidebar: React.FC<LeftSidebarProps> = ({
-  project,
-  setProject,
-  leftSidebarTab,
-  setLeftSidebarTab,
-  libraryFilter,
-  setLibraryFilter,
-  assetsFilter,
-  setAssetsFilter,
-  onLibraryDragStart,
-  onLibraryDragEnd,
-  libraryAssets,
-  projectAssets,
   onAddLibraryAssets,
   onUploadLibraryFiles,
   onRemoveLibraryAsset,
@@ -142,6 +119,29 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onRemoveProjectAsset,
 }) => {
   const { t } = useI18n();
+  const project = useProjectSessionStore((state) => state.project);
+  const setProject = useProjectSessionStore((state) => state.setProject);
+  const leftSidebarTab = useShellUiStore((state) => state.leftSidebarTab);
+  const setLeftSidebarTab = useShellUiStore((state) => state.setLeftSidebarTab);
+  const libraryFilter = useShellUiStore((state) => state.libraryFilter);
+  const setLibraryFilter = useShellUiStore((state) => state.setLibraryFilter);
+  const assetsFilter = useShellUiStore((state) => state.assetsFilter);
+  const setAssetsFilter = useShellUiStore((state) => state.setAssetsFilter);
+  const onLibraryDragStart = useLibraryStore(
+    (state) => state.handleLibraryDragStart,
+  );
+  const onLibraryDragEnd = useLibraryStore(
+    (state) => state.handleLibraryDragEnd,
+  );
+  const selectedAsset = useAssetInspectorStore((state) => state.selectedAsset);
+  const setSelectedAsset = useAssetInspectorStore(
+    (state) => state.setSelectedAsset,
+  );
+  const clearTimelineSelection = useTimelineEditorStore(
+    (state) => state.setSelectedIds,
+  );
+  const libraryAssets = useLibraryStore((state) => state.libraryAssets);
+  const projectAssets = useMemo(() => project?.assets ?? [], [project?.assets]);
   const [mediaServerInfo, setMediaServerInfo] = useState<{
     serverUrl: string;
     token: string;
@@ -206,15 +206,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     [assetsFilter, projectAssets],
   );
 
-  const usedProjectAssetIds = useMemo(
-    () =>
-      new Set(
-        project.elements
-          .map((element) => element.assetId)
-          .filter((assetId): assetId is string => typeof assetId === "string"),
-      ),
-    [project.elements],
-  );
+  const usedProjectAssetIds = useMemo(() => {
+    const elements = project?.elements ?? [];
+    return new Set(
+      elements
+        .map((element) => element.assetId)
+        .filter((assetId): assetId is string => typeof assetId === "string"),
+    );
+  }, [project?.elements]);
 
   const canImportLibraryFiles =
     libraryFilter === "image" ||
@@ -384,6 +383,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     [projectAssets, onRemoveProjectAsset],
   );
 
+  const selectAsset = useCallback(
+    (source: "library" | "project", assetId: string) => {
+      clearTimelineSelection([]);
+      setSelectedAsset({ assetId, source });
+    },
+    [clearTimelineSelection, setSelectedAsset],
+  );
+
   const libraryGrid = useMemo(
     () => (
       <div className="grid gap-2 content-start" style={gridContainerStyle}>
@@ -404,9 +411,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
               key={String(item.id)}
               item={item}
               kind={libraryFilter}
+              isSelected={
+                selectedAsset?.source === "library" &&
+                selectedAsset.assetId === String(item.id)
+              }
               previewSrc={previewSrc}
-              onDragStart={onLibraryDragStart}
-              onDragEnd={onLibraryDragEnd}
+              onClick={() => selectAsset("library", String(item.id))}
+              onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
+              onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
               onPreview={
                 canPreview
                   ? () =>
@@ -435,6 +447,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
       onLibraryDragEnd,
       onLibraryDragStart,
       openPreview,
+      selectAsset,
+      selectedAsset,
       visibleLibraryItems,
     ],
   );
@@ -460,9 +474,14 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
               key={asset.id}
               item={item}
               kind={asset.kind}
+              isSelected={
+                selectedAsset?.source === "project" &&
+                selectedAsset.assetId === asset.id
+              }
               previewSrc={previewSrc}
-              onDragStart={onLibraryDragStart}
-              onDragEnd={onLibraryDragEnd}
+              onClick={() => selectAsset("project", asset.id)}
+              onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
+              onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
               onPreview={() => openPreview(asset.kind, asset.name, asset.path)}
               onRemove={projectRemoveHandlers.get(asset.id)}
               onContextMenu={(e) => {
@@ -486,6 +505,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
       onLibraryDragStart,
       openPreview,
       projectRemoveHandlers,
+      selectAsset,
+      selectedAsset,
       usedProjectAssetIds,
       visibleProjectAssets,
     ],
@@ -526,7 +547,9 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
         >
           <LibraryFilterTabs
             value={libraryFilter}
-            onChange={setLibraryFilter}
+            onChange={(value) =>
+              setLibraryFilter(value as typeof libraryFilter)
+            }
             compact
           />
           <div
@@ -596,9 +619,9 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
           >
             {assetsFilter === "script" ? (
               <ScriptEditorPanel
-                script={project.script ?? ""}
+                script={project?.script ?? ""}
                 onChange={(script) =>
-                  setProject((prev) => (prev ? { ...prev, script } : null))
+                  setProject?.((prev) => (prev ? { ...prev, script } : null))
                 }
               />
             ) : (

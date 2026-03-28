@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../../i18n";
 
 interface EditorTemplateProps {
   header: React.ReactNode;
@@ -31,6 +32,7 @@ const EditorTemplate: React.FC<EditorTemplateProps> = ({
   onSidebarWidthChange,
   onInspectorWidthChange,
 }) => {
+  const { t } = useI18n();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [hoveredResizer, setHoveredResizer] = React.useState<
     "sidebar" | "inspector" | null
@@ -146,7 +148,7 @@ const EditorTemplate: React.FC<EditorTemplateProps> = ({
           {sidebar}
           <button
             type="button"
-            aria-label="Resize sidebar"
+            aria-label={t("Resize sidebar")}
             className="absolute top-0 -right-3 z-20 h-full w-6 cursor-col-resize bg-transparent focus:outline-none"
             onMouseDown={(event) => startResize("sidebar", event)}
             onMouseEnter={() => setHoveredResizer("sidebar")}
@@ -170,7 +172,7 @@ const EditorTemplate: React.FC<EditorTemplateProps> = ({
           {preview}
           <button
             type="button"
-            aria-label="Resize inspector"
+            aria-label={t("Resize inspector")}
             className="absolute top-0 -right-3 z-20 h-full w-6 cursor-col-resize bg-transparent focus:outline-none"
             onMouseDown={(event) => startResize("inspector", event)}
             onMouseEnter={() => setHoveredResizer("inspector")}

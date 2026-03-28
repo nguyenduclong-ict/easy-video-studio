@@ -25,19 +25,19 @@ const defaultLibraryTabs = [
   "transition",
 ] as const satisfies readonly SidebarMediaFilter[];
 
-interface LibraryFilterTabsProps<T extends SidebarMediaFilter> {
-  value: T;
-  onChange: (value: T) => void;
-  tabs?: readonly T[];
+interface LibraryFilterTabsProps {
+  value: SidebarMediaFilter;
+  onChange: (value: SidebarMediaFilter) => void;
+  tabs?: readonly SidebarMediaFilter[];
   compact?: boolean;
 }
 
-function LibraryFilterTabs<T extends SidebarMediaFilter>({
+function LibraryFilterTabs({
   value,
   onChange,
-  tabs = defaultLibraryTabs as readonly T[],
+  tabs = defaultLibraryTabs,
   compact = false,
-}: LibraryFilterTabsProps<T>) {
+}: LibraryFilterTabsProps) {
   const { t } = useI18n();
 
   const tabMeta = {

@@ -5,4 +5,5 @@ export * from "./useLibraryManager";
 export * from "./usePlaybackController";
 export * from "./useProjectSession";
 export * from "./useTimeline";
+export * from "./useTimelineViewportController";
 export * from "./useTimelineDnd";
