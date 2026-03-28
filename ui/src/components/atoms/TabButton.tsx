@@ -9,7 +9,7 @@ const TabButton = memo(
   ({ active = false, className = "", children, ...props }: TabButtonProps) => (
     <button
       className={cn(
-        "text-[8px] font-black uppercase tracking-widest transition-all",
+        "text-[8px] font-bold uppercase tracking-widest transition-all",
         active ? "text-pink-500" : "text-slate-500 hover:text-slate-300",
         className,
       )}

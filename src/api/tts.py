@@ -51,3 +51,37 @@ def generate_speech(
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+def run_voice_generation_job(
+    text: str,
+    voice: str,
+    speed: str,
+    pitch: float,
+    output_dir: str | None,
+    result_queue,
+) -> None:
+    try:
+        result_queue.put(
+            {
+                "type": "progress",
+                "stage": "starting",
+                "message": "Đang chuẩn bị tạo giọng đọc...",
+            }
+        )
+        result_queue.put(
+            {
+                "type": "progress",
+                "stage": "generating",
+                "message": "Đang tạo file giọng đọc...",
+            }
+        )
+        result = generate_speech(text, voice, speed, pitch, output_dir)
+        result_queue.put({"type": "result", "result": result})
+    except BaseException as exc:
+        result_queue.put(
+            {
+                "type": "result",
+                "result": {"success": False, "error": str(exc)},
+            }
+        )

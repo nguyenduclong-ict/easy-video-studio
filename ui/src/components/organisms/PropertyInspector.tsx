@@ -2,57 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { Download, MousePointer2, Settings, Stars, Wind } from "lucide-react";
 import { Button, Input, SectionHeader, Select } from "../atoms";
 import {
+  ColorPickerField,
   ElementSummaryCard,
   PropertySection,
   TrimControl,
   VolumeControl,
 } from "../molecules";
 import type { ElementStyle, ProjectElement } from "../../types";
+import { useI18n } from "../../i18n";
 
 const MIN_TRIM_WINDOW = 0.2;
-
-const effectOptions = [
-  { label: "Không hiệu ứng", value: "none" },
-  { label: "Trắng đen", value: "blackwhite" },
-  { label: "Đảo màu", value: "invert" },
-  { label: "Mirror X", value: "mirror_x" },
-  { label: "Mirror Y", value: "mirror_y" },
-  { label: "Gamma", value: "gamma" },
-  { label: "Painting", value: "painting" },
-  { label: "Noise", value: "noise" },
-];
-
-const transitionOptions = [
-  { label: "Không transition", value: "none" },
-  { label: "Fade", value: "fade" },
-  { label: "Cross Fade", value: "crossfade" },
-  { label: "Flash", value: "flash" },
-];
-
-const booleanOptions = [
-  { label: "Bật", value: "true" },
-  { label: "Tắt", value: "false" },
-];
-
-const textEffectOptions = [
-  { label: "Hiện toàn bộ", value: "full" },
-  { label: "Chạy từng chữ", value: "word-by-word" },
-];
-
-const textAlignOptions = [
-  { label: "Trái", value: "left" },
-  { label: "Giữa", value: "center" },
-  { label: "Phải", value: "right" },
-];
-
-const fontFamilyOptions = [
-  { label: "Arial", value: "Arial" },
-  { label: "Verdana", value: "Verdana" },
-  { label: "Tahoma", value: "Tahoma" },
-  { label: "Times New Roman", value: "Times New Roman" },
-  { label: "Georgia", value: "Georgia" },
-  { label: "Courier New", value: "Courier New" },
-];
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
@@ -92,6 +51,7 @@ interface PropertyInspectorProps {
   isVisualSelected: boolean;
   onUpdateElement: (id: string, updates: Partial<ProjectElement>) => void;
   onBulkUpdate: (updates: Partial<ProjectElement>) => void;
+  onCopySelectedCaptionsAsText: () => void;
   onExportSelectedCaptions: () => void;
 }
 
@@ -115,8 +75,48 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   isVisualSelected,
   onUpdateElement,
   onBulkUpdate,
+  onCopySelectedCaptionsAsText,
   onExportSelectedCaptions,
 }) => {
+  const { t } = useI18n();
+  const effectOptions = [
+    { label: t("No effect"), value: "none" },
+    { label: t("Black & White"), value: "blackwhite" },
+    { label: t("Invert"), value: "invert" },
+    { label: "Mirror X", value: "mirror_x" },
+    { label: "Mirror Y", value: "mirror_y" },
+    { label: "Gamma", value: "gamma" },
+    { label: "Painting", value: "painting" },
+    { label: "Noise", value: "noise" },
+  ];
+  const transitionOptions = [
+    { label: t("No transition"), value: "none" },
+    { label: "Fade", value: "fade" },
+    { label: "Cross Fade", value: "crossfade" },
+    { label: "Flash", value: "flash" },
+  ];
+  const booleanOptions = [
+    { label: t("On"), value: "true" },
+    { label: t("Off"), value: "false" },
+  ];
+  const textEffectOptions = [
+    { label: t("Show full text"), value: "full" },
+    { label: t("Word by word"), value: "word-by-word" },
+  ];
+  const textAlignOptions = [
+    { label: t("Left"), value: "left" },
+    { label: t("Center"), value: "center" },
+    { label: t("Right"), value: "right" },
+  ];
+  const fontFamilyOptions = [
+    { label: "Arial", value: "Arial" },
+    { label: "Verdana", value: "Verdana" },
+    { label: "Tahoma", value: "Tahoma" },
+    { label: "Times New Roman", value: "Times New Roman" },
+    { label: "Georgia", value: "Georgia" },
+    { label: "Courier New", value: "Courier New" },
+  ];
+
   const trimWindow = getTrimWindow(selectedElementData);
   const [trimDraft, setTrimDraft] = useState<{
     elementId: string;
@@ -133,11 +133,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
           trimEnd: trimDraft.trimEnd,
         }
       : trimWindow;
-
-  const trimStartPercent =
-    (activeTrimWindow.trimStart / activeTrimWindow.sliderMax) * 100;
-  const trimEndPercent =
-    (activeTrimWindow.trimEnd / activeTrimWindow.sliderMax) * 100;
 
   const isMuted =
     selectedElements.length > 0 &&
@@ -176,8 +171,8 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   );
   const sharedCaptionBackgroundEnabled = getSharedValue(
     selectedElements,
-    (element) => element.style?.backgroundEnabled ?? true,
-    true,
+    (element) => element.style?.backgroundEnabled ?? false,
+    false,
   );
   const sharedCaptionBackgroundWrap = getSharedValue(
     selectedElements,
@@ -278,7 +273,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     return (
       <div className="space-y-2">
         <Select
-          label={label}
+          label={t(label)}
           value={sharedType}
           onChange={(e) =>
             onChange({
@@ -295,7 +290,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
         />
         {sharedType !== "none" ? (
           <Input
-            label={`${label} Duration`}
+            label={t("{{label}} Duration", { label: t(label) })}
             type="number"
             step="0.1"
             min="0.1"
@@ -315,16 +310,16 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   }
 
   return (
-    <div className="w-64 bg-slate-900/40 flex flex-col shadow-2xl shrink-0">
+    <div className="h-full w-full bg-slate-900/40 flex flex-col shadow-2xl shrink-0">
       <SectionHeader
         icon={Settings}
         title={
           selectedIds.length > 1
-            ? `Thuộc Tính (${selectedIds.length})`
-            : "Thuộc Tính"
+            ? `${t("Properties")} (${selectedIds.length})`
+            : t("Properties")
         }
       />
-      <div className="flex-1 overflow-y-auto custom-scrollbar p-2 text-white">
+      <div className="scrollbar flex-1 overflow-y-auto p-2 text-white">
         {selectedIds.length > 0 ? (
           <div className="space-y-4 animate-in fade-in slide-in-from-right-2">
             <ElementSummaryCard
@@ -336,7 +331,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   <Input
-                    label="Bắt đầu (s)"
+                    label={t("Start (s)")}
                     type="number"
                     step="0.1"
                     value={selectedElementData?.start.toFixed(1)}
@@ -347,7 +342,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                     }
                   />
                   <Input
-                    label="Kết thúc (s)"
+                    label={t("End (s)")}
                     type="number"
                     step="0.1"
                     value={selectedElementData?.end.toFixed(1)}
@@ -364,8 +359,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                     trimStart={activeTrimWindow.trimStart}
                     trimEnd={activeTrimWindow.trimEnd}
                     sliderMax={trimWindow.sliderMax}
-                    trimStartPercent={trimStartPercent}
-                    trimEndPercent={trimEndPercent}
                     onChange={updateTrimWindow}
                   />
                 ) : null}
@@ -374,7 +367,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
             {isVisualSelected ? (
               <div className="space-y-4 animate-in fade-in">
-                <PropertySection title="Hiệu Ứng">
+                <PropertySection title={t("Effects")}>
                   <div className="flex items-center gap-2 mb-1 px-1">
                     <Stars size={10} className="text-purple-400" />
                   </div>
@@ -392,7 +385,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                   />
                 </PropertySection>
 
-                <PropertySection title="Transition">
+                <PropertySection title={t("Transition")}>
                   <div className="flex items-center gap-2 mb-1 px-1">
                     <Wind size={10} className="text-blue-400" />
                   </div>
@@ -429,9 +422,25 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
                 {selectedElements[0]?.type === "caption" ? (
                   <div className="space-y-4">
+                    <div className="space-y-1 w-full relative">
+                      <label className="text-[8px] font-bold text-slate-500 ml-1 tracking-widest">
+                        {t("Content")}
+                      </label>
+                      {selectedIds.length === 1 ? (
+                        <textarea
+                          className="scrollbar min-h-2 w-full resize-y rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] font-mono leading-relaxed text-slate-200 outline-none focus:border-purple-500/30"
+                          value={selectedElementData?.text ?? ""}
+                          onChange={(e) =>
+                            onUpdateElement(selectedElementData!.id, {
+                              text: e.target.value,
+                            })
+                          }
+                        />
+                      ) : null}
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <Select
-                        label="Background"
+                        label={t("Background")}
                         value={
                           sharedCaptionBackgroundEnabled ? "true" : "false"
                         }
@@ -443,7 +452,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         options={booleanOptions}
                       />
                       <Select
-                        label="Wrap text"
+                        label={t("Wrap text")}
                         value={sharedCaptionBackgroundWrap ? "true" : "false"}
                         onChange={(e) =>
                           updateCaptionStyle({
@@ -452,26 +461,24 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         }
                         options={booleanOptions}
                       />
-                      <Input
-                        label="Màu chữ"
-                        type="color"
+                      <ColorPickerField
+                        label={t("Text color")}
                         value={sharedCaptionColor}
-                        onChange={(e) =>
-                          updateCaptionStyle({ color: e.target.value })
+                        onChange={(value) =>
+                          updateCaptionStyle({ color: value })
                         }
                       />
-                      <Input
-                        label="Màu nền"
-                        type="color"
+                      <ColorPickerField
+                        label={t("Background color")}
                         value={sharedCaptionBackgroundColor}
-                        onChange={(e) =>
+                        onChange={(value) =>
                           updateCaptionStyle({
-                            backgroundColor: e.target.value,
+                            backgroundColor: value,
                           })
                         }
                       />
                       <Input
-                        label="Font size"
+                        label={t("Font size")}
                         type="number"
                         min="8"
                         max="200"
@@ -483,7 +490,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         }
                       />
                       <Select
-                        label="Font family"
+                        label={t("Font family")}
                         value={sharedCaptionFontFamily}
                         onChange={(e) =>
                           updateCaptionStyle({
@@ -493,7 +500,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         options={fontFamilyOptions}
                       />
                       <Select
-                        label="Hiệu ứng text"
+                        label={t("Text Effect")}
                         value={sharedCaptionTextEffect}
                         onChange={(e) =>
                           updateCaptionStyle({
@@ -505,7 +512,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         options={textEffectOptions}
                       />
                       <Select
-                        label="Text align"
+                        label={t("Text align")}
                         value={sharedCaptionTextAlign}
                         onChange={(e) =>
                           updateCaptionStyle({
@@ -519,14 +526,24 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       />
                     </div>
 
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      className="w-full"
-                      onClick={onExportSelectedCaptions}
-                    >
-                      <Download size={12} /> Export SRT
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        className="w-full"
+                        onClick={onCopySelectedCaptionsAsText}
+                      >
+                        {t("Copy SRT as text")}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        className="w-full"
+                        onClick={onExportSelectedCaptions}
+                      >
+                        <Download size={12} /> {t("Export SRT")}
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -536,7 +553,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
           <div className="h-full flex flex-col items-center justify-center opacity-10 text-center text-white">
             <MousePointer2 size={32} className="mb-4 text-slate-600" />
             <p className="text-[9px] font-black uppercase tracking-[0.2em] text-center">
-              Chọn phần tử để tùy chỉnh
+              {t("Select an element to edit")}
             </p>
           </div>
         )}

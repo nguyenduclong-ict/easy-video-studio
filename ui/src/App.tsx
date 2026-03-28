@@ -1,5 +1,5 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import {
   AIStudioModal,
@@ -27,23 +27,29 @@ import {
   useTimelineDnd,
 } from "./hooks";
 import type { ProjectElement } from "./types";
-import type { AiFeature } from "./hooks/appShared";
+import type { AiFeature } from "./hooks/aiStudio/appShared";
 import {
   removeProjectAssetRecord,
   upsertProjectAssets,
 } from "./utils/projectAssets";
+import { captionsToSrt, copyTextToClipboard } from "./utils/captions";
 import { filesToUploads } from "./utils/uploads";
+import { useI18n } from "./i18n";
 
 const App = () => {
-  const [leftSidebarTab, setLeftSidebarTab] = useState<
-    "script" | "library" | "assets"
-  >("script");
+  const { locale, setLocale, t } = useI18n();
+  const MIN_SIDEBAR_WIDTH = 320;
+  const MIN_PREVIEW_WIDTH = 420;
+  const MIN_INSPECTOR_WIDTH = 260;
+  const [leftSidebarTab, setLeftSidebarTab] = useState<"library" | "assets">(
+    "assets",
+  );
   const [libraryFilter, setLibraryFilter] = useState<
     "image" | "video" | "audio" | "effect" | "transition"
   >("image");
-  const [assetsFilter, setAssetsFilter] = useState<"image" | "video" | "audio">(
-    "image",
-  );
+  const [assetsFilter, setAssetsFilter] = useState<
+    "script" | "all" | "image" | "video" | "audio"
+  >("script");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionBox, setSelectionBox] = useState<{
     x1: number;
@@ -55,6 +61,9 @@ const App = () => {
     null,
   );
   const [draftElement, setDraftElement] = useState<ProjectElement | null>(null);
+  const [draftElements, setDraftElements] = useState<ProjectElement[] | null>(
+    null,
+  );
   const [dragPreview, setDragPreview] = useState<DragPreviewState | null>(null);
   const [dragAvatar, setDragAvatar] = useState<DragAvatarState | null>(null);
   const [isAiMenuOpen, setIsAiMenuOpen] = useState(false);
@@ -63,9 +72,16 @@ const App = () => {
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
+  const syncPlayheadPreviewRef = useRef<((time: number) => void) | null>(null);
 
   const settings = useEditorSettings();
   const projectSession = useProjectSession();
+  useEffect(() => {
+    if (locale !== settings.uiLanguage) {
+      setLocale(settings.uiLanguage);
+    }
+  }, [locale, setLocale, settings.uiLanguage]);
+
   const playback = usePlaybackController({
     duration: projectSession.duration,
     playbackEnd: projectSession.playbackEnd,
@@ -95,18 +111,22 @@ const App = () => {
     project: projectSession.project,
     timelineTracks: projectSession.timelineTracks,
     duration: projectSession.duration,
+    currentTime: playback.currentTime,
     tracksContainerRef,
     playheadRef,
     selectionBox,
     setSelectionBox,
     setSelectedIds,
     setDraftElement,
+    setDraftElements,
     setProject: projectSession.setProject,
     setActiveInteraction,
     setCurrentTime: playback.setCurrentTime,
+    syncPlayheadPreview: (time) => syncPlayheadPreviewRef.current?.(time),
     setDragPreview,
     setDragAvatar,
     draftElement,
+    draftElements,
     generateTrackId: projectSession.generateTrackId,
   });
 
@@ -152,6 +172,7 @@ const App = () => {
 
   const aiStudio = useAIStudio({
     aiGenConfig: settings.aiGenConfig,
+    aspectRatio: projectSession.aspectRatio,
     applyProjectUpdate: projectSession.applyProjectUpdate,
     audioGenParams: settings.audioGenParams,
     captionParams: settings.captionParams,
@@ -169,6 +190,7 @@ const App = () => {
     setSelectionBox(null);
     setActiveInteraction(null);
     setDraftElement(null);
+    setDraftElements(null);
     setDragPreview(null);
     setDragAvatar(null);
     timelineDnd.clearTimelineOverlays();
@@ -207,13 +229,8 @@ const App = () => {
     timelineDnd.clearTimelineOverlays();
   }
 
-  function handleOpenAiFeature(feature: Exclude<AiFeature, "audio">) {
+  function handleOpenAiFeature(feature: AiFeature) {
     aiStudio.openAiFeature(feature);
-  }
-
-  function handleRunAiAudio() {
-    aiStudio.openAiFeature("audio");
-    void aiStudio.handleAITask("audio");
   }
 
   async function handleAddProjectAssets(paths: string[]) {
@@ -222,7 +239,7 @@ const App = () => {
     }
     const result = await pyApi.addProjectAssets(paths, projectSession.project);
     if (!result.success || !result.data) {
-      alert(result.error ?? "Could not add project assets");
+      alert(result.error ?? t("Could not import files into project assets"));
       return;
     }
     projectSession.applyProjectUpdate((prev) =>
@@ -240,7 +257,7 @@ const App = () => {
       projectSession.project,
     );
     if (!result.success || !result.data) {
-      alert(result.error ?? "Could not upload project assets");
+      alert(result.error ?? t("Could not upload files into project assets"));
       return;
     }
     projectSession.applyProjectUpdate((prev) =>
@@ -257,7 +274,7 @@ const App = () => {
       projectSession.project,
     );
     if (!result.success) {
-      alert(result.error ?? "Could not remove project asset");
+      alert(result.error ?? t("Could not remove project asset"));
       return;
     }
     projectSession.applyProjectUpdate((prev) =>
@@ -275,7 +292,7 @@ const App = () => {
         text: element.text ?? "",
       }));
     if (selectedCaptions.length === 0) {
-      alert("Select one or more captions to export.");
+      alert(t("Select one or more caption items first."));
       return;
     }
     const result = await pyApi.exportSrt(selectedCaptions);
@@ -285,6 +302,22 @@ const App = () => {
       }
       return;
     }
+  }
+
+  async function handleCopySelectedCaptionsAsText() {
+    const selectedCaptions = selectedElements
+      .filter((element) => element.type === "caption")
+      .sort((a, b) => a.start - b.start)
+      .map((element) => ({
+        start: element.start,
+        end: element.end,
+        text: element.text ?? "",
+      }));
+    if (selectedCaptions.length === 0) {
+      alert(t("Select one or more caption items first."));
+      return;
+    }
+    await copyTextToClipboard(captionsToSrt(selectedCaptions));
   }
 
   const project = projectSession.project;
@@ -313,6 +346,23 @@ const App = () => {
 
   return (
     <EditorTemplate
+      sidebarWidth={Math.max(
+        settings.editorLayout.sidebarWidth,
+        MIN_SIDEBAR_WIDTH,
+      )}
+      inspectorWidth={Math.max(
+        settings.editorLayout.inspectorWidth,
+        MIN_INSPECTOR_WIDTH,
+      )}
+      minSidebarWidth={MIN_SIDEBAR_WIDTH}
+      minPreviewWidth={MIN_PREVIEW_WIDTH}
+      minInspectorWidth={MIN_INSPECTOR_WIDTH}
+      onSidebarWidthChange={(sidebarWidth) =>
+        settings.setEditorLayout((prev) => ({ ...prev, sidebarWidth }))
+      }
+      onInspectorWidthChange={(inspectorWidth) =>
+        settings.setEditorLayout((prev) => ({ ...prev, inspectorWidth }))
+      }
       header={
         <AppHeader
           project={project}
@@ -325,7 +375,6 @@ const App = () => {
           aiMenuRef={aiMenuRef}
           projectMenuRef={projectMenuRef}
           onOpenAiFeature={handleOpenAiFeature}
-          onRunAiAudio={handleRunAiAudio}
           onSave={projectSession.handleSaveProject}
           onExport={projectSession.handleExportVideo}
           onOpenFolder={projectSession.handleOpenFolder}
@@ -381,6 +430,7 @@ const App = () => {
           isVisualSelected={isVisualSelected}
           onUpdateElement={timelineDnd.updateElement}
           onBulkUpdate={timelineDnd.bulkUpdateElements}
+          onCopySelectedCaptionsAsText={handleCopySelectedCaptionsAsText}
           onExportSelectedCaptions={handleExportSelectedCaptions}
         />
       }
@@ -394,11 +444,15 @@ const App = () => {
           canSplitSelected={canSplitSelected}
           selectionBox={selectionBox}
           draftElement={draftElement}
+          draftElements={draftElements}
           dragPreview={dragPreview}
           dragAvatar={dragAvatar}
           snapGuide={snapGuide}
           tracksContainerRef={tracksContainerRef}
           playheadRef={playheadRef}
+          onPlayheadPreviewSyncReady={(syncFn) => {
+            syncPlayheadPreviewRef.current = syncFn;
+          }}
           activeInteraction={activeInteraction}
           onTimelineMouseDown={(e) => {
             playback.setIsPlaying(false);
@@ -415,6 +469,7 @@ const App = () => {
           onTrackDragLeave={timelineDnd.handleTrackDragLeave}
           onTrackDrop={timelineDnd.handleTrackDrop}
           onTrackContextMenu={timelineDnd.handleTrackContextMenu}
+          onToggleTrackEnabled={timelineDnd.handleToggleTrackEnabled}
           onClipDragOver={timelineDnd.handleClipDragOver}
           onClipDrop={timelineDnd.handleClipDrop}
           onRemoveSelected={timelineDnd.removeSelectedElements}
@@ -453,8 +508,12 @@ const App = () => {
         setProviders={settings.setProviders}
         featureConfig={settings.featureConfig}
         setFeatureConfig={settings.setFeatureConfig}
+        aiGenConfig={settings.aiGenConfig}
+        setAiGenConfig={settings.setAiGenConfig}
         aspectRatio={projectSession.aspectRatio}
         setAspectRatio={projectSession.setAspectRatio}
+        uiLanguage={settings.uiLanguage}
+        setUiLanguage={settings.setUiLanguage}
         onAddProvider={settings.handleAddProvider}
         onUpdateProvider={settings.updateProvider}
         onSave={settings.handleSaveSettings}
@@ -462,9 +521,8 @@ const App = () => {
 
       <AIStudioModal
         activeFeature={aiStudio.activeAiFeature}
-        onClose={aiStudio.closeAiFeature}
+        onRequestClose={aiStudio.requestCloseAiFeature}
         isAudioSelected={aiStudio.isAudioSelected}
-        isProcessingAI={aiStudio.isProcessingAI}
         audioGenParams={settings.audioGenParams}
         setAudioGenParams={settings.setAudioGenParams}
         captionParams={settings.captionParams}
@@ -472,12 +530,54 @@ const App = () => {
         aiGenConfig={settings.aiGenConfig}
         setAiGenConfig={settings.setAiGenConfig}
         onAITask={aiStudio.handleAITask}
+        extractSourcePath={aiStudio.extractSourcePath}
+        extractSourceName={aiStudio.extractSourceName}
+        extractStatusMessage={aiStudio.extractStatusMessage}
+        captionStatusMessage={aiStudio.captionStatusMessage}
+        isCaptionGenerating={aiStudio.isCaptionGenerating}
+        captionRewriteStatusMessage={aiStudio.captionRewriteStatusMessage}
+        isCaptionRewriteRunning={aiStudio.isCaptionRewriteRunning}
+        isExtractRunning={aiStudio.isExtractRunning}
+        isVoiceGenerating={aiStudio.isVoiceGenerating}
+        onSelectExtractSource={aiStudio.handleSelectExtractSource}
+        onCancelExtract={aiStudio.cancelExtractTask}
+        onCancelVoice={aiStudio.cancelVoiceTask}
+        imagePromptDraft={aiStudio.imagePromptDraft}
+        setImagePromptDraft={aiStudio.setImagePromptDraft}
+        captionRewriteScriptDraft={aiStudio.captionRewriteScriptDraft}
+        setCaptionRewriteScriptDraft={aiStudio.setCaptionRewriteScriptDraft}
+        captionRewriteSrtDraft={aiStudio.captionRewriteSrtDraft}
+        setCaptionRewriteSrtDraft={aiStudio.setCaptionRewriteSrtDraft}
+        onRefillCaptionRewriteDrafts={aiStudio.refillCaptionRewriteDrafts}
+        voiceStatusMessage={aiStudio.voiceStatusMessage}
         suggestions={aiStudio.aiSuggestions}
+        imageGenerationItems={aiStudio.imageGenerationItems}
+        imageGenerationJobId={aiStudio.imageGenerationJobId}
+        imageGenerationPhase={aiStudio.imageGenerationPhase}
+        summaryFailedItems={aiStudio.imageSummaryFailedItems}
+        isImageGenerating={aiStudio.isImageGenerating}
+        pendingCloseAfterCancel={aiStudio.pendingCloseAfterCancel}
+        captionRewriteItems={aiStudio.captionRewriteItems}
+        canRewriteCaptions={aiStudio.canRewriteCaptions}
         reviewTask={aiStudio.reviewTask}
         onSuggestionStatusChange={aiStudio.handleSuggestionStatusChange}
         onAcceptAllSuggestions={aiStudio.handleAcceptAllSuggestions}
         onRejectAllSuggestions={aiStudio.handleRejectAllSuggestions}
         onImportSuggestions={aiStudio.handleImportSuggestions}
+        onCancelImageGeneration={aiStudio.handleCancelImageGeneration}
+        onCancelImageItem={aiStudio.handleCancelImageItem}
+        onRetryImageItem={aiStudio.handleRetryImageItem}
+        isCloseConfirmOpen={aiStudio.showCloseImageConfirm}
+        onCloseConfirmCancel={aiStudio.handleCloseImageConfirmCancel}
+        onCloseConfirmAccept={aiStudio.cancelAndCloseImageFeature}
+        onCaptionRewriteStatusChange={aiStudio.handleCaptionRewriteStatusChange}
+        onAcceptAllCaptionRewriteItems={
+          aiStudio.handleAcceptAllCaptionRewriteItems
+        }
+        onRejectAllCaptionRewriteItems={
+          aiStudio.handleRejectAllCaptionRewriteItems
+        }
+        onImportCaptionRewriteItems={aiStudio.handleImportCaptionRewriteItems}
         aiTaskError={aiStudio.aiTaskError}
       />
 
@@ -485,7 +585,7 @@ const App = () => {
         <BlockingOverlay
           icon={Cpu}
           iconClassName="text-pink-500 animate-pulse"
-          message="Easy Studio is working..."
+          message={t("Easy Studio is working...")}
           panelClassName="animate-in fade-in duration-300"
           spinnerClassName="shadow-[0_0_100px_rgba(236,72,153,0.3)]"
         />
@@ -495,9 +595,15 @@ const App = () => {
         <BlockingOverlay
           icon={RefreshCw}
           iconClassName="text-blue-500 animate-spin"
-          message="Rendering Video..."
+          message={t("Rendering video...")}
         />
       )}
+
+      {settings.settingsToast ? (
+        <div className="pointer-events-none fixed left-1/2 top-14 z-[240] -translate-x-1/2 animate-in fade-in slide-in-from-top-2 zoom-in-95 duration-300 rounded-xl border border-emerald-500/30 bg-slate-950/95 px-3 py-2 text-[11px] font-semibold text-emerald-200 shadow-[0_12px_40px_rgba(15,23,42,0.45)] backdrop-blur-sm">
+          {settings.settingsToast}
+        </div>
+      ) : null}
     </EditorTemplate>
   );
 };

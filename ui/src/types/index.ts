@@ -3,6 +3,7 @@ export type TrackKind = "visual" | "audio" | "caption" | null;
 export interface TimelineTrack {
   id: string;
   kind: TrackKind;
+  enabled?: boolean;
 }
 
 export interface ElementTransition {
@@ -107,11 +108,15 @@ export interface ProviderConfig {
 }
 
 export interface FeatureConfig {
-  imageSearch: {
+  imageSummary: {
     providerId: string;
     model: string;
   };
-  musicSearch: {
+  imageGeneration: {
+    providerId: string;
+    model: string;
+  };
+  captionRewrite: {
     providerId: string;
     model: string;
   };
@@ -126,14 +131,37 @@ export interface AISuggestion {
   sourceName?: string | null;
   sourcePageUrl?: string | null;
   license?: string | null;
-  reason: string;
+  description: string;
   duration?: number | null;
   width?: number | null;
   height?: number | null;
+  visualBrief?: string | null;
+  coveredSegments?: number[] | null;
+  moodTags?: string[] | null;
   suggestedStart: number;
   suggestedEnd: number;
   suggestedTrack: "image" | "audio";
   status: "suggested" | "accepted" | "rejected" | "invalid";
   validationError?: string;
   contentType?: string;
+  tempDir?: string | null;
+}
+
+export interface AICaptionRewriteItem {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+  status: "suggested" | "accepted" | "rejected";
+}
+
+export interface AIImageGenerationItem {
+  id: string;
+  description: string;
+  coveredSegments?: number[] | null;
+  suggestedStart: number;
+  suggestedEnd: number;
+  generationState: "queued" | "generating" | "done" | "failed" | "cancelled";
+  suggestion?: AISuggestion | null;
+  error?: string | null;
 }

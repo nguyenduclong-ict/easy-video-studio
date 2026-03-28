@@ -27,8 +27,9 @@ class AppSettings(BaseModel):
     providers: list[ProviderConfig] = Field(default_factory=list)
     featureConfig: dict[str, FeatureTarget] = Field(
         default_factory=lambda: {
-            "imageSearch": FeatureTarget(),
-            "musicSearch": FeatureTarget(),
+            "imageSummary": FeatureTarget(),
+            "imageGeneration": FeatureTarget(),
+            "captionRewrite": FeatureTarget(),
         }
     )
     defaults: dict[str, Any] = Field(
@@ -40,7 +41,15 @@ class AppSettings(BaseModel):
             },
             "caption": {"language": "vi-VN", "model": "small"},
             "whisper": {"model": "small"},
-            "imageSearch": {"targetDuration": 30},
+            "imageSearch": {
+                "targetDuration": 30,
+                "desiredImageCountEnabled": False,
+                "desiredImageCountMin": 3,
+                "desiredImageCountMax": 8,
+                "imageParallelism": 2,
+            },
+            "editorLayout": {"sidebarWidth": 380, "inspectorWidth": 300},
+            "ui": {"language": "en"},
         }
     )
 
@@ -60,7 +69,15 @@ def _merge_settings_dict(raw: dict[str, Any]) -> dict[str, Any]:
             else:
                 merged["defaults"][key] = value
     merged_feature_config = merged["featureConfig"]
-    for key, value in raw.get("featureConfig", {}).items():
+    raw_feature_config = raw.get("featureConfig", {})
+    if isinstance(raw_feature_config, dict):
+        legacy_image = raw_feature_config.get("imageSearch")
+        if isinstance(legacy_image, dict):
+            if not isinstance(raw_feature_config.get("imageSummary"), dict):
+                raw_feature_config["imageSummary"] = legacy_image
+            if not isinstance(raw_feature_config.get("imageGeneration"), dict):
+                raw_feature_config["imageGeneration"] = legacy_image
+    for key, value in raw_feature_config.items():
         if isinstance(value, dict):
             merged_feature_config[key] = {
                 **merged_feature_config.get(key, {}),

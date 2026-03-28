@@ -7,6 +7,7 @@ from typing import Any
 
 from moviepy import VideoFileClip
 from static_ffmpeg import add_paths as add_ffmpeg_paths
+from whisper.model import Whisper
 
 from src.core.env import TEMP_DIR
 
@@ -64,7 +65,7 @@ def _format_transcript_text(raw_text: str, segments: list[dict[str, Any]]) -> st
     return "\n".join(segment_lines).strip()
 
 
-def ensure_model(model_name: str = "small") -> tuple[Any, str]:
+def ensure_model(model_name: str = "small") -> tuple[Whisper, str]:
     _ensure_ffmpeg()
 
     try:
@@ -133,14 +134,16 @@ def transcribe_audio(
 
     segments: list[dict[str, Any]] = []
     if include_segments:
+        raw_segments = result.get("segments", [])
+        iterable_segments = raw_segments if isinstance(raw_segments, list) else []
         segments = [
             {
                 "start": round(float(segment.get("start", 0)), 3),
                 "end": round(float(segment.get("end", 0)), 3),
                 "text": str(segment.get("text", "")).strip(),
             }
-            for segment in result.get("segments", [])
-            if str(segment.get("text", "")).strip()
+            for segment in iterable_segments
+            if isinstance(segment, dict) and str(segment.get("text", "")).strip()
         ]
     raw_text = str(result.get("text", "")).strip()
     formatted_text = _format_transcript_text(raw_text, segments)
@@ -174,3 +177,63 @@ def transcribe_video(
     )
     result["audioPath"] = extracted_audio
     return result
+
+
+def run_extract_script_job(
+    input_path: str,
+    language: str,
+    mode: str,
+    model_name: str,
+    result_queue: Any,
+) -> None:
+    try:
+        result_queue.put(
+            {
+                "type": "progress",
+                "stage": "starting",
+                "message": "Đang chuẩn bị tách kịch bản...",
+            }
+        )
+        if mode == "video":
+            result_queue.put(
+                {
+                    "type": "progress",
+                    "stage": "extracting-audio",
+                    "message": "Đang tách audio từ video...",
+                }
+            )
+            result_queue.put(
+                {
+                    "type": "progress",
+                    "stage": "transcribing",
+                    "message": "Đang nhận dạng lời nói...",
+                }
+            )
+            result = transcribe_video(
+                input_path,
+                language,
+                model_name=model_name,
+                include_segments=False,
+            )
+        else:
+            result_queue.put(
+                {
+                    "type": "progress",
+                    "stage": "transcribing",
+                    "message": "Đang nhận dạng lời nói...",
+                }
+            )
+            result = transcribe_audio(
+                input_path,
+                language,
+                model_name=model_name,
+                include_segments=False,
+            )
+        result_queue.put({"type": "result", "result": result})
+    except BaseException as exc:
+        result_queue.put(
+            {
+                "type": "result",
+                "result": {"success": False, "error": str(exc)},
+            }
+        )

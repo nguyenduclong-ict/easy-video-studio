@@ -45,7 +45,7 @@ class GoogleAIProvider(BaseLLMProvider):
             method="POST",
         )
         try:
-            with request.urlopen(req, timeout=60) as resp:
+            with request.urlopen(req, timeout=self.REQUEST_TIMEOUT_SECONDS) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")
@@ -60,3 +60,15 @@ class GoogleAIProvider(BaseLLMProvider):
                 "Google AI response did not include text content"
             ) from exc
         return self.parse_json_payload(content)
+
+    def generate_image(
+        self,
+        *,
+        provider_config: dict[str, Any],
+        prompt: str,
+        size: str,
+        quality: str,
+    ) -> bytes:
+        raise NotImplementedError(
+            "Google AI provider does not support image generation in this app"
+        )

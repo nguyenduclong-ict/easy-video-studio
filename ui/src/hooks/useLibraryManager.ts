@@ -4,8 +4,10 @@ import { pyApi } from "../api";
 import type { LibraryAsset, ProjectAsset } from "../types";
 import type { TransitionPreset } from "../utils/editorPresets";
 import { filesToUploads } from "../utils/uploads";
+import { useI18n } from "../i18n";
 
 export function useLibraryManager() {
+  const { t } = useI18n();
   const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([]);
   const [activeLibraryDragPayload, setActiveLibraryDragPayload] =
     useState<Record<string, unknown> | null>(null);
@@ -53,7 +55,7 @@ export function useLibraryManager() {
     }
     const res = await pyApi.addLibraryAssets(kind, paths);
     if (!res.success) {
-      alert(res.error ?? "Library import failed");
+      alert(res.error ?? t("Library import failed"));
       return;
     }
     await refreshLibraryAssets();
@@ -66,7 +68,7 @@ export function useLibraryManager() {
     const uploads = await filesToUploads(files);
     const res = await pyApi.addLibraryUploads(kind, uploads);
     if (!res.success) {
-      alert(res.error ?? "Library upload failed");
+      alert(res.error ?? t("Library upload failed"));
       return;
     }
     await refreshLibraryAssets();
@@ -75,7 +77,7 @@ export function useLibraryManager() {
   async function handleRemoveLibraryAsset(assetId: string) {
     const res = await pyApi.removeLibraryAsset(assetId);
     if (!res.success) {
-      alert(res.error ?? "Could not remove library asset");
+      alert(res.error ?? t("Could not remove library asset"));
       return;
     }
     await refreshLibraryAssets();

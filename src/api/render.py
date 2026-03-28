@@ -285,6 +285,18 @@ def render_video(project_json: str, config_json: str) -> dict:
         config = json.loads(config_json)
         elements = project.get("elements", []) if isinstance(project, dict) else []
         assets = project.get("assets", []) if isinstance(project, dict) else []
+        timeline_tracks = (
+            project.get("config", {}).get("timelineTracks", [])
+            if isinstance(project, dict) and isinstance(project.get("config"), dict)
+            else []
+        )
+        enabled_track_ids = {
+            track.get("id")
+            for track in timeline_tracks
+            if isinstance(track, dict)
+            and isinstance(track.get("id"), str)
+            and track.get("enabled", True) is not False
+        }
         asset_map = {
             asset["id"]: asset
             for asset in assets
@@ -306,6 +318,13 @@ def render_video(project_json: str, config_json: str) -> dict:
 
         for el in elements:
             if not isinstance(el, dict):
+                continue
+            track_id = el.get("trackId")
+            if (
+                isinstance(track_id, str)
+                and timeline_tracks
+                and track_id not in enabled_track_ids
+            ):
                 continue
             el_type = el.get("type")
             start = float(el.get("start", 0) or 0)

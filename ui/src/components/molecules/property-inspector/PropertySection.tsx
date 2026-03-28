@@ -13,7 +13,7 @@ const PropertySection: React.FC<PropertySectionProps> = ({
 }) => (
   <Panel className={`space-y-2 p-2 shadow-inner ${className}`}>
     {title ? (
-      <div className="text-[8px] font-black text-slate-400 uppercase tracking-widest">
+      <div className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">
         {title}
       </div>
     ) : null}

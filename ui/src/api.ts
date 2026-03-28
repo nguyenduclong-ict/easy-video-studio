@@ -1,4 +1,5 @@
 import type {
+  AICaptionRewriteItem,
   AISuggestion,
   FeatureConfig,
   LibraryAsset,
@@ -90,6 +91,21 @@ declare global {
           duration?: number;
           error?: string;
         }>;
+        start_voice_generation_job(
+          text: string,
+          voice: string,
+          speed: string,
+          pitch: number,
+          outputDir?: string,
+        ): Promise<{
+          success: boolean;
+          jobId?: string;
+          error?: string;
+        }>;
+        cancel_voice_generation_job(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
         run_stt(
           inputPath: string,
           language: string,
@@ -103,27 +119,66 @@ declare global {
           detectedLanguage?: string;
           error?: string;
         }>;
+        start_extract_script_job(
+          inputPath: string,
+          language: string,
+          modelName?: string,
+        ): Promise<{
+          success: boolean;
+          jobId?: string;
+          error?: string;
+        }>;
+        cancel_extract_script_job(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
         select_source_video(): Promise<{
           success: boolean;
           path?: string;
           name?: string;
           error?: string;
         }>;
-        search_images(
+        start_image_generation(
           script: string,
           targetDuration: number,
+          aspectRatio?: string,
+          desiredImageCountMin?: number | null,
+          desiredImageCountMax?: number | null,
+          outputLanguage?: string | null,
+          parallelism?: number,
         ): Promise<{
           success: boolean;
-          suggestions?: AISuggestion[];
-          failedItems?: Array<Record<string, unknown>>;
+          jobId?: string;
           error?: string;
         }>;
-        search_music(
-          script: string,
-          targetDuration: number,
+        cancel_image_generation(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
+        cancel_image_item(
+          jobId: string,
+          itemId: string,
         ): Promise<{
           success: boolean;
-          suggestions?: AISuggestion[];
+          error?: string;
+        }>;
+        retry_image_item(
+          jobId: string,
+          itemId: string,
+        ): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
+        cleanup_image_generation(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
+        rewrite_captions(
+          scriptText: string,
+          captionSrt: string,
+        ): Promise<{
+          success: boolean;
+          items?: AICaptionRewriteItem[];
           failedItems?: Array<Record<string, unknown>>;
           error?: string;
         }>;
@@ -374,6 +429,24 @@ export const pyApi = {
   ) {
     return await getBridgeApi().run_tts(text, voice, speed, pitch, outputDir);
   },
+  async startVoiceGenerationJob(
+    text: string,
+    voice: string,
+    speed: string,
+    pitch: number,
+    outputDir?: string,
+  ) {
+    return await getBridgeApi().start_voice_generation_job(
+      text,
+      voice,
+      speed,
+      pitch,
+      outputDir,
+    );
+  },
+  async cancelVoiceGenerationJob(jobId: string) {
+    return await getBridgeApi().cancel_voice_generation_job(jobId);
+  },
   async runSTT(
     inputPath: string,
     language: string,
@@ -388,6 +461,20 @@ export const pyApi = {
       includeSegments,
       modelName,
     );
+  },
+  async startExtractScriptJob(
+    inputPath: string,
+    language: string,
+    modelName = "small",
+  ) {
+    return await getBridgeApi().start_extract_script_job(
+      inputPath,
+      language,
+      modelName,
+    );
+  },
+  async cancelExtractScriptJob(jobId: string) {
+    return await getBridgeApi().cancel_extract_script_job(jobId);
   },
   async exportVideo(project: Project, config: Record<string, unknown>) {
     return await getBridgeApi().export_video(
@@ -414,11 +501,39 @@ export const pyApi = {
   async saveSettings(settings: SettingsPayload) {
     return await getBridgeApi().save_settings(JSON.stringify(settings));
   },
-  async searchImages(script: string, targetDuration: number) {
-    return await getBridgeApi().search_images(script, targetDuration);
+  async startImageGeneration(
+    promptText: string,
+    targetDuration: number,
+    aspectRatio?: string,
+    desiredImageCountMin?: number | null,
+    desiredImageCountMax?: number | null,
+    outputLanguage?: string | null,
+    parallelism?: number,
+  ) {
+    return await getBridgeApi().start_image_generation(
+      promptText,
+      targetDuration,
+      aspectRatio,
+      desiredImageCountMin,
+      desiredImageCountMax,
+      outputLanguage,
+      parallelism,
+    );
   },
-  async searchMusic(script: string, targetDuration: number) {
-    return await getBridgeApi().search_music(script, targetDuration);
+  async cancelImageGeneration(jobId: string) {
+    return await getBridgeApi().cancel_image_generation(jobId);
+  },
+  async cancelImageItem(jobId: string, itemId: string) {
+    return await getBridgeApi().cancel_image_item(jobId, itemId);
+  },
+  async retryImageItem(jobId: string, itemId: string) {
+    return await getBridgeApi().retry_image_item(jobId, itemId);
+  },
+  async cleanupImageGeneration(jobId: string) {
+    return await getBridgeApi().cleanup_image_generation(jobId);
+  },
+  async rewriteCaptions(scriptText: string, captionSrt: string) {
+    return await getBridgeApi().rewrite_captions(scriptText, captionSrt);
   },
   async downloadSuggestedAssets(items: AISuggestion[], project: Project) {
     return await getBridgeApi().download_suggested_assets(

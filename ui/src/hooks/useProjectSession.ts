@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pyApi } from "../api";
 import { generateId } from "../constants";
+import { useI18n } from "../i18n";
 import type { Project, RecentProject } from "../types";
 import { normalizeProjectTimeline } from "../utils/timeline";
 
 export function useProjectSession() {
+  const { t } = useI18n();
   const [project, setProject] = useState<Project | null>(null);
   const [aspectRatio, setAspectRatio] = useState("9:16");
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState("idle");
   const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState("Dự án mới");
+  const [newProjectName, setNewProjectName] = useState(t("New Project"));
   const [newProjectPath, setNewProjectPath] = useState("C:/EasyVideoProjects/");
   const [newProjectRatio, setNewProjectRatio] = useState("9:16");
   const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
@@ -157,7 +159,7 @@ export function useProjectSession() {
         newProjectRatio,
       );
       if (!res.success || !res.data) {
-        alert(res.error ?? "Không thể tạo dự án.");
+        alert(res.error ?? t("Could not create project."));
         return;
       }
       const normalizedProject = normalizeProjectState(res.data);
@@ -184,7 +186,7 @@ export function useProjectSession() {
     const targetPath = projData.projectFilePath ?? projData.path;
     const res = await pyApi.loadProjectFromPath(targetPath);
     if (!res.success || !res.data) {
-      alert(res.error ?? "Không thể mở dự án.");
+      alert(res.error ?? t("Could not open project."));
       return;
     }
     const normalizedProject = normalizeProjectState(res.data);
@@ -217,7 +219,7 @@ export function useProjectSession() {
       setTimeout(() => setSaveStatus("idle"), 2000);
     } else {
       setSaveStatus("idle");
-      alert(res?.error ?? "Save failed");
+      alert(res?.error ?? t("Save failed"));
     }
   }
 
@@ -243,12 +245,12 @@ export function useProjectSession() {
         aspectRatio,
       });
       if (res?.success) {
-        alert(`Exported video to: ${res.path}`);
+        alert(t("Exported video to: {{path}}", { path: res.path ?? "" }));
       } else {
-        alert(`Export error: ${res?.error}`);
+        alert(t("Export error: {{error}}", { error: res?.error ?? "" }));
       }
     } catch (err) {
-      alert(`Export error: ${String(err)}`);
+      alert(t("Export error: {{error}}", { error: String(err) }));
     } finally {
       setIsRendering(false);
     }

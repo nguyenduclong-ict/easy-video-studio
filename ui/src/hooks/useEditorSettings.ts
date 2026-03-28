@@ -7,9 +7,13 @@ import {
   defaultAiGenConfig,
   defaultAudioGenParams,
   defaultCaptionParams,
+  defaultEditorLayout,
+  defaultUiLanguage,
   emptyFeatureConfig,
   parseAiDefaults,
-} from "./appShared";
+  type UiLanguage,
+} from "./aiStudio/appShared";
+import { useI18n } from "../i18n";
 
 function normalizeFeatureConfigForProviders(
   config: FeatureConfig,
@@ -39,6 +43,7 @@ function normalizeFeatureConfigForProviders(
 }
 
 export function useEditorSettings() {
+  const { t } = useI18n();
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState("providers");
   const [providersState, setProvidersState] = useState<ProviderConfig[]>([]);
@@ -47,9 +52,14 @@ export function useEditorSettings() {
   const [audioGenParams, setAudioGenParams] = useState(defaultAudioGenParams);
   const [captionParams, setCaptionParams] = useState(defaultCaptionParams);
   const [aiGenConfig, setAiGenConfig] = useState(defaultAiGenConfig);
+  const [editorLayout, setEditorLayout] = useState(defaultEditorLayout);
+  const [uiLanguage, setUiLanguage] = useState<UiLanguage>(defaultUiLanguage);
+  const [settingsToast, setSettingsToast] = useState<string | null>(null);
 
   const hasLoadedSettingsRef = useRef(false);
   const settingsSnapshotRef = useRef("");
+  const saveTimerRef = useRef<number | undefined>(undefined);
+  const toastTimerRef = useRef<number | undefined>(undefined);
 
   const buildSettingsPayload = useCallback(
     () => ({
@@ -59,10 +69,29 @@ export function useEditorSettings() {
         tts: audioGenParams,
         caption: captionParams,
         whisper: { model: captionParams.model },
-        imageSearch: { targetDuration: aiGenConfig.targetDuration },
+        imageSearch: {
+          targetDuration: aiGenConfig.targetDuration,
+          desiredImageCountEnabled: aiGenConfig.desiredImageCountEnabled,
+          desiredImageCountMin: aiGenConfig.desiredImageCountMin,
+          desiredImageCountMax: aiGenConfig.desiredImageCountMax,
+          imageParallelism: aiGenConfig.imageParallelism,
+          outputLanguage: aiGenConfig.outputLanguage,
+        },
+        editorLayout,
+        ui: {
+          language: uiLanguage,
+        },
       },
     }),
-    [providersState, featureConfig, audioGenParams, captionParams, aiGenConfig],
+    [
+      providersState,
+      featureConfig,
+      audioGenParams,
+      captionParams,
+      aiGenConfig,
+      editorLayout,
+      uiLanguage,
+    ],
   );
 
   const setProviders: Dispatch<SetStateAction<ProviderConfig[]>> = useCallback(
@@ -99,6 +128,8 @@ export function useEditorSettings() {
         setAudioGenParams(aiDefaults.audioGenParams);
         setCaptionParams(aiDefaults.captionParams);
         setAiGenConfig(aiDefaults.aiGenConfig);
+        setEditorLayout(aiDefaults.editorLayout);
+        setUiLanguage(aiDefaults.uiLanguage);
         hasLoadedSettingsRef.current = true;
         settingsSnapshotRef.current = JSON.stringify({
           providers: nextProviders,
@@ -109,6 +140,16 @@ export function useEditorSettings() {
             whisper: { model: aiDefaults.captionParams.model },
             imageSearch: {
               targetDuration: aiDefaults.aiGenConfig.targetDuration,
+              desiredImageCountEnabled:
+                aiDefaults.aiGenConfig.desiredImageCountEnabled,
+              desiredImageCountMin: aiDefaults.aiGenConfig.desiredImageCountMin,
+              desiredImageCountMax: aiDefaults.aiGenConfig.desiredImageCountMax,
+              imageParallelism: aiDefaults.aiGenConfig.imageParallelism,
+              outputLanguage: aiDefaults.aiGenConfig.outputLanguage,
+            },
+            editorLayout: aiDefaults.editorLayout,
+            ui: {
+              language: aiDefaults.uiLanguage,
             },
           },
         });
@@ -147,13 +188,33 @@ export function useEditorSettings() {
     const snapshot = JSON.stringify(payload);
     if (snapshot === settingsSnapshotRef.current) return;
 
-    void (async () => {
-      const res = await pyApi.saveSettings(payload);
-      if (res.success) {
-        settingsSnapshotRef.current = snapshot;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      void (async () => {
+        const res = await pyApi.saveSettings(payload);
+        if (res.success) {
+          settingsSnapshotRef.current = snapshot;
+        }
+      })();
+    }, 200);
+
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
       }
-    })();
+    };
   }, [buildSettingsPayload]);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
+  );
 
   function handleAddProvider() {
     setProviders((prev) => [
@@ -185,12 +246,18 @@ export function useEditorSettings() {
     const payload = buildSettingsPayload();
     const res = await pyApi.saveSettings(payload);
     if (!res.success) {
-      alert(res.error ?? "Could not save settings");
+      alert(res.error ?? t("Save failed"));
       return;
     }
     settingsSnapshotRef.current = JSON.stringify(payload);
     hasLoadedSettingsRef.current = true;
-    setIsSettingsModalOpen(false);
+    setSettingsToast(t("Project saved"));
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSettingsToast(null);
+    }, 2200);
   }
 
   return {
@@ -200,16 +267,21 @@ export function useEditorSettings() {
     featureConfig,
     handleAddProvider,
     handleSaveSettings,
+    editorLayout,
     isSettingsModalOpen,
     providers: providersState,
     setAiGenConfig,
     setAudioGenParams,
     setCaptionParams,
+    setEditorLayout,
     setFeatureConfig,
     setIsSettingsModalOpen,
+    settingsToast,
     setProviders,
+    setUiLanguage,
     setSettingsTab,
     settingsTab,
+    uiLanguage,
     updateProvider,
   };
 }

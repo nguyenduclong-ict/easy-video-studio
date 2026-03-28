@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import mimetypes
 import os
 import re
-import urllib.parse
+import shutil
 from pathlib import Path
 from typing import Any
-from urllib import error, request
 
 from src.api.providers import create_provider
 from src.core import library
-from src.core.env import PROJECTS_DIR
+from src.core.env import TEMP_DIR
 from src.core.settings import resolve_feature_provider
 
 
-MAX_IMAGE_BYTES = 20 * 1024 * 1024
-MAX_AUDIO_BYTES = 50 * 1024 * 1024
-
-SUGGESTION_SCHEMA = {
+IMAGE_SUMMARY_SCHEMA = {
     "type": "object",
     "properties": {
         "items": {
@@ -25,206 +20,374 @@ SUGGESTION_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string"},
-                    "url": {"type": "string"},
-                    "thumbnailUrl": {"type": "string"},
-                    "sourceName": {"type": "string"},
-                    "sourcePageUrl": {"type": "string"},
-                    "license": {"type": "string"},
-                    "reason": {"type": "string"},
-                    "duration": {"type": "number"},
-                    "width": {"type": "number"},
-                    "height": {"type": "number"},
+                    "description": {"type": "string"},
+                    "coveredSegments": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                    },
                     "suggestedStart": {"type": "number"},
                     "suggestedEnd": {"type": "number"},
                 },
                 "required": [
-                    "title",
-                    "url",
-                    "reason",
+                    "description",
                     "suggestedStart",
                     "suggestedEnd",
                 ],
             },
-        }
+        },
+    },
+    "required": ["items"],
+}
+
+CAPTION_REWRITE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "start": {"type": "number"},
+                    "end": {"type": "number"},
+                    "text": {"type": "string"},
+                },
+                "required": ["start", "end", "text"],
+            },
+        },
     },
     "required": ["items"],
 }
 
 
-def _build_prompt(kind: str, script: str, target_duration: int) -> tuple[str, str]:
+def _schema_to_prompt_json(schema: dict[str, Any]) -> str:
+    return str(schema).replace("'", '"')
+
+
+def _parse_srt_timestamp(value: Any) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        raise ValueError("Timestamp must be a string or number")
+    match = re.fullmatch(r"(\d{2}):(\d{2}):(\d{2})[,.](\d{3})", value.strip())
+    if not match:
+        raise ValueError("Invalid SRT timestamp format")
+    hours, minutes, seconds, milliseconds = (int(part) for part in match.groups())
+    return hours * 3600 + minutes * 60 + seconds + milliseconds / 1000
+
+
+def _build_image_summary_prompt(
+    prompt_text: str,
+    target_duration: int,
+    desired_image_count_min: int | None = None,
+    desired_image_count_max: int | None = None,
+    output_language: str | None = None,
+) -> tuple[str, str]:
+    schema_text = _schema_to_prompt_json(IMAGE_SUMMARY_SCHEMA)
     system_prompt = (
-        "You are an assistant that curates media assets for short-form videos. "
-        "Return only valid JSON that matches the provided schema. "
-        "Use real, directly downloadable media URLs. Do not invent placeholders, "
-        "fake domains, or landing page links. Use absolute http/https URLs only."
+        "You summarize a short-form video into a compact set of image generation briefs. "
+        "Read the provided Vietnamese video script or caption content. "
+        "Group adjacent ideas into visual beats with meaningful visual continuity. "
+        "The number of image briefs must be driven by the actual narrative beats, not by a fixed quota. "
+        "Prefer fewer, stronger suggestions instead of many repetitive ones. "
+        "Create a new brief only when subject, action, setting, emotion, or narrative beat changes clearly. "
+        "Each brief must be a vivid visual description suitable for an image generation model. "
+        "Return only valid JSON. "
+        "Do not include markdown or commentary."
     )
     user_prompt = (
-        f"Task: suggest {kind} assets for a short-form video.\n"
+        f"Task: summarize a short-form video into image generation briefs.\n"
         f"Video target duration: {target_duration} seconds.\n"
-        f"Script:\n{script}\n\n"
-        "Return 5 suggestions. Each suggestion must include a concise title, a direct URL, "
-        "a brief reason, and start/end timing aligned to the target duration. "
-        "If duration/width/height/license/source metadata are unknown, omit them."
+        "Input script or caption content:\n"
+        f"{prompt_text}\n\n"
+        "Required output JSON schema:\n"
+        f"{schema_text}\n\n"
+        "Return only as many image briefs as the content truly needs after grouping nearby segments into visual beats. "
+        "Do not force a minimum or maximum number of briefs. "
+        "A short simple script may need only a few briefs, while a denser script may need more. "
+        "Each item must include only the fields required by the schema. "
+        "coveredSegments is optional and should be included only when it can be inferred. "
+        "Return JSON only, with no markdown or explanation."
+    )
+    if (
+        isinstance(desired_image_count_min, int)
+        and desired_image_count_min > 0
+        and isinstance(desired_image_count_max, int)
+        and desired_image_count_max > 0
+    ):
+        lower_bound = min(desired_image_count_min, desired_image_count_max)
+        upper_bound = max(desired_image_count_min, desired_image_count_max)
+        user_prompt += (
+            f"\n\nUser preference: aim for around {lower_bound} to {upper_bound} images when possible. "
+            "Treat this as a soft preference, not a strict quota. "
+            "Prefer grouping nearby beats to stay within this range when it does not hurt narrative clarity."
+        )
+    if isinstance(output_language, str) and output_language.strip():
+        user_prompt += f"\n\nOptional output language preference: write each image description in {output_language.strip()}."
+    return system_prompt, user_prompt
+
+
+def _build_caption_rewrite_prompt(
+    script_text: str, caption_srt: str
+) -> tuple[str, str]:
+    schema_text = _schema_to_prompt_json(CAPTION_REWRITE_SCHEMA)
+    system_prompt = (
+        "You rewrite subtitle captions using a trusted script as the source of truth. "
+        "Use only wording and meaning present in the script. "
+        "You may normalize punctuation, casing, and split long captions into shorter readable subtitles. "
+        "Keep subtitle timing aligned to the original timeline order. "
+        "Do not invent new ideas or reorder the narrative. "
+        "Return only valid JSON."
+    )
+    user_prompt = (
+        "Task: rewrite and re-segment captions to better match the script.\n\n"
+        "Trusted script:\n"
+        f"{script_text}\n\n"
+        "Current captions (SRT):\n"
+        f"{caption_srt}\n\n"
+        "Required output JSON schema:\n"
+        f"{schema_text}\n\n"
+        "Return short, readable subtitle items with only the fields required by the schema. "
+        "Return JSON only, with no markdown or explanation."
     )
     return system_prompt, user_prompt
 
 
-def _normalize_suggestion(
-    item: dict[str, Any], kind: str, index: int
-) -> dict[str, Any]:
+def _normalize_summary_item(item: dict[str, Any], index: int) -> dict[str, Any]:
+    description = str(item.get("description", "")).strip()
+    if not description:
+        raise KeyError("description")
+    suggested_start = max(0.0, float(item.get("suggestedStart", 0)))
+    suggested_end = max(0.0, float(item.get("suggestedEnd", 0)))
+    if suggested_end <= suggested_start:
+        suggested_end = suggested_start + 3.0
+
+    covered_segments = item.get("coveredSegments")
     return {
-        "id": f"{kind}-{index}",
-        "kind": kind,
-        "title": item["title"].strip(),
-        "url": item["url"].strip(),
-        "thumbnailUrl": item.get("thumbnailUrl", "").strip() or None,
-        "sourceName": item.get("sourceName", "").strip() or None,
-        "sourcePageUrl": item.get("sourcePageUrl", "").strip() or None,
-        "license": item.get("license", "").strip() or None,
-        "reason": item["reason"].strip(),
-        "duration": item.get("duration"),
-        "width": item.get("width"),
-        "height": item.get("height"),
-        "suggestedStart": max(0.0, float(item.get("suggestedStart", 0))),
-        "suggestedEnd": max(0.0, float(item.get("suggestedEnd", 0))),
-        "suggestedTrack": "image" if kind == "image" else "audio",
-        "status": "suggested",
+        "id": f"image-summary-{index}",
+        "description": description,
+        "coveredSegments": (
+            [
+                int(segment)
+                for segment in covered_segments
+                if isinstance(segment, (int, float))
+            ]
+            if isinstance(covered_segments, list)
+            else None
+        ),
+        "suggestedStart": suggested_start,
+        "suggestedEnd": suggested_end,
     }
 
 
-def _allowed_content_type(kind: str, content_type: str) -> bool:
-    content_type = content_type.split(";", 1)[0].strip().lower()
-    if kind == "image":
-        return content_type.startswith("image/")
-    return content_type.startswith("audio/") or content_type.startswith("video/")
+def _image_size_for_aspect_ratio(aspect_ratio: str | None) -> str:
+    normalized = (aspect_ratio or "").strip()
+    size_map = {
+        "9:16": "1024x1792",
+        "16:9": "1792x1024",
+        "1:1": "1024x1024",
+        "4:5": "1024x1536",
+        "5:4": "1536x1024",
+        "3:2": "1536x1024",
+        "2:3": "1024x1536",
+    }
+    return size_map.get(normalized, "1024x1792")
 
 
-def validate_remote_asset(url: str, kind: str) -> dict[str, Any]:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in {"http", "https"}:
-        return {"valid": False, "error": "URL must use http or https"}
-
-    req = request.Request(url, method="HEAD")
-    try:
-        with request.urlopen(req, timeout=15) as resp:
-            headers = resp.headers
-            content_type = headers.get("Content-Type", "")
-            content_length = headers.get("Content-Length")
-    except Exception:
-        try:
-            with request.urlopen(url, timeout=20) as resp:
-                headers = resp.headers
-                content_type = headers.get("Content-Type", "")
-                content_length = headers.get("Content-Length")
-        except error.HTTPError as exc:
-            return {"valid": False, "error": f"HTTP {exc.code}"}
-        except Exception as exc:
-            return {"valid": False, "error": str(exc)}
-
-    if not _allowed_content_type(kind, content_type):
-        return {"valid": False, "error": f"Unsupported content type: {content_type}"}
-
-    if content_length:
-        size_limit = MAX_IMAGE_BYTES if kind == "image" else MAX_AUDIO_BYTES
-        try:
-            if int(content_length) > size_limit:
-                return {"valid": False, "error": "Remote file is too large"}
-        except ValueError:
-            pass
-
-    return {"valid": True, "contentType": content_type}
+def _normalize_summary_timeline(
+    items: list[dict[str, Any]], min_duration: float = 0.1
+) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    previous_end = 0.0
+    sorted_items = sorted(
+        enumerate(items),
+        key=lambda pair: (float(pair[1]["suggestedStart"]), pair[0]),
+    )
+    for _, item in sorted_items:
+        next_item = dict(item)
+        original_start = max(0.0, float(next_item["suggestedStart"]))
+        original_end = max(0.0, float(next_item["suggestedEnd"]))
+        duration = max(original_end - original_start, min_duration)
+        start = previous_end if normalized else original_start
+        end = max(start + duration, start + min_duration)
+        next_item["suggestedStart"] = start
+        next_item["suggestedEnd"] = end
+        normalized.append(next_item)
+        previous_end = end
+    return normalized
 
 
-def _search(
-    kind: str, script: str, target_duration: int, feature_name: str
+def summarize_images(
+    prompt_text: str,
+    target_duration: int,
+    desired_image_count_min: int | None = None,
+    desired_image_count_max: int | None = None,
+    output_language: str | None = None,
 ) -> dict[str, Any]:
-    provider_config = resolve_feature_provider(feature_name)
-    provider = create_provider(provider_config["type"])
-    system_prompt, user_prompt = _build_prompt(kind, script, target_duration)
-    result = provider.generate_json(
-        provider_config=provider_config,
+    if not prompt_text.strip():
+        return {"success": False, "error": "Prompt is empty"}
+    summary_provider_config = resolve_feature_provider("imageSummary")
+    summary_provider = create_provider(summary_provider_config["type"])
+    system_prompt, user_prompt = _build_image_summary_prompt(
+        prompt_text,
+        target_duration,
+        desired_image_count_min,
+        desired_image_count_max,
+        output_language,
+    )
+    result = summary_provider.generate_json(
+        provider_config=summary_provider_config,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
-        response_schema=SUGGESTION_SCHEMA,
+        response_schema=IMAGE_SUMMARY_SCHEMA,
     )
-    items = result.get("items", result if isinstance(result, list) else [])
-    suggestions: list[dict[str, Any]] = []
+    if isinstance(result, dict):
+        items = result.get("items", [])
+    elif isinstance(result, list):
+        items = result
+    else:
+        items = []
+
     failures: list[dict[str, Any]] = []
+    normalized_items: list[dict[str, Any]] = []
     for index, item in enumerate(items):
         if not isinstance(item, dict):
-            failures.append({"index": index, "error": "Suggestion is not an object"})
+            failures.append(
+                {"index": index, "error": "Image summary item is not an object"}
+            )
             continue
         try:
-            suggestion = _normalize_suggestion(item, kind, index)
+            normalized_items.append(_normalize_summary_item(item, index))
         except KeyError as exc:
             failures.append({"index": index, "error": f"Missing field {exc.args[0]}"})
             continue
-        validation = validate_remote_asset(suggestion["url"], kind)
-        if validation["valid"]:
-            suggestion["contentType"] = validation.get("contentType")
-            suggestions.append(suggestion)
-        else:
-            suggestion["status"] = "invalid"
-            suggestion["validationError"] = validation["error"]
-            failures.append(
-                {"index": index, "error": validation["error"], "item": suggestion}
-            )
+        except (TypeError, ValueError) as exc:
+            failures.append({"index": index, "error": str(exc)})
+            continue
+
+    if not normalized_items:
+        return {
+            "success": False,
+            "error": "AI did not return any valid image descriptions",
+            "failedItems": failures,
+        }
+
+    normalized_items = _normalize_summary_timeline(normalized_items)
+
     return {
         "success": True,
-        "suggestions": suggestions,
+        "items": normalized_items,
         "failedItems": failures,
     }
 
 
-def search_images(script: str, target_duration: int) -> dict[str, Any]:
-    if not script.strip():
-        return {"success": False, "error": "Script is empty"}
-    return _search("image", script, target_duration, "imageSearch")
+def create_image_temp_dir() -> str:
+    temp_dir = Path(TEMP_DIR) / f"image-gen-{os.urandom(6).hex()}"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    return str(temp_dir)
 
 
-def search_music(script: str, target_duration: int) -> dict[str, Any]:
-    if not script.strip():
-        return {"success": False, "error": "Script is empty"}
-    return _search("audio", script, target_duration, "musicSearch")
-
-
-def _slugify(value: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9]+", "-", value).strip("-").lower()
-    return slug or "asset"
-
-
-def _guess_extension(url: str, content_type: str | None) -> str:
-    parsed = urllib.parse.urlparse(url)
-    ext = Path(parsed.path).suffix
-    if ext:
-        return ext
-    guessed = mimetypes.guess_extension((content_type or "").split(";", 1)[0].strip())
-    return guessed or ".bin"
-
-
-def _project_asset_dir(project: dict[str, Any], kind: str) -> Path:
-    base_dir = project.get("path") or os.path.join(
-        PROJECTS_DIR, project.get("id", "project")
+def generate_image_suggestion(
+    summary_item: dict[str, Any],
+    index: int,
+    aspect_ratio: str | None,
+    temp_dir: str,
+) -> dict[str, Any]:
+    provider_config = resolve_feature_provider("imageGeneration")
+    provider = create_provider(provider_config["type"])
+    size = _image_size_for_aspect_ratio(aspect_ratio)
+    target_path = Path(temp_dir) / f"generated-{index + 1}.png"
+    image_bytes = provider.generate_image(
+        provider_config=provider_config,
+        prompt=summary_item["description"],
+        size=size,
+        quality="standard",
     )
-    asset_dir = Path(base_dir) / "assets" / ("images" if kind == "image" else "audio")
-    asset_dir.mkdir(parents=True, exist_ok=True)
-    return asset_dir
+    target_path.write_bytes(image_bytes)
+    return {
+        "id": summary_item["id"],
+        "kind": "image",
+        "title": f"Generated Image {index + 1}",
+        "url": str(target_path),
+        "thumbnailUrl": str(target_path),
+        "description": summary_item["description"],
+        "coveredSegments": summary_item.get("coveredSegments"),
+        "suggestedStart": summary_item["suggestedStart"],
+        "suggestedEnd": summary_item["suggestedEnd"],
+        "suggestedTrack": "image",
+        "status": "suggested",
+        "tempDir": temp_dir,
+    }
 
 
-def _download_file(url: str, destination: Path) -> dict[str, Any]:
-    req = request.Request(url, headers={"User-Agent": "EasyVideoStudio/0.1"})
-    try:
-        with request.urlopen(req, timeout=60) as resp, open(destination, "wb") as f:
-            while True:
-                chunk = resp.read(64 * 1024)
-                if not chunk:
-                    break
-                f.write(chunk)
-            content_type = resp.headers.get("Content-Type", "")
-    except Exception as exc:
-        return {"success": False, "error": str(exc)}
-    return {"success": True, "contentType": content_type}
+def cleanup_temp_dirs(temp_dirs: list[str] | set[str]) -> None:
+    for temp_dir in temp_dirs:
+        if os.path.isdir(temp_dir):
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def rewrite_captions(script_text: str, caption_srt: str) -> dict[str, Any]:
+    if not script_text.strip():
+        return {"success": False, "error": "Script is empty"}
+    if not caption_srt.strip():
+        return {"success": False, "error": "Caption SRT is empty"}
+    provider_config = resolve_feature_provider("captionRewrite")
+    provider = create_provider(provider_config["type"])
+    system_prompt, user_prompt = _build_caption_rewrite_prompt(script_text, caption_srt)
+    result = provider.generate_json(
+        provider_config=provider_config,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+        response_schema=CAPTION_REWRITE_SCHEMA,
+    )
+    if isinstance(result, dict):
+        items = result.get("items", [])
+    elif isinstance(result, list):
+        items = result
+    else:
+        items = []
+    normalized_items: list[dict[str, Any]] = []
+    failed_items: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            failed_items.append({"index": index, "error": "Item is not an object"})
+            continue
+        text = str(item.get("text", "")).strip()
+        if not text:
+            failed_items.append({"index": index, "error": "Text is empty"})
+            continue
+        try:
+            start = _parse_srt_timestamp(item.get("start", 0))
+            end = _parse_srt_timestamp(item.get("end", 0))
+        except (TypeError, ValueError):
+            failed_items.append({"index": index, "error": "Invalid time values"})
+            continue
+        if end <= start:
+            failed_items.append(
+                {"index": index, "error": "End must be greater than start"}
+            )
+            continue
+        normalized_items.append(
+            {
+                "id": f"caption-rewrite-{index}",
+                "start": start,
+                "end": end,
+                "text": text,
+                "status": "suggested",
+            }
+        )
+
+    normalized_items.sort(key=lambda item: item["start"])
+    if not normalized_items:
+        return {
+            "success": False,
+            "error": "AI did not return any valid caption items",
+            "failedItems": failed_items,
+        }
+    return {
+        "success": True,
+        "items": normalized_items,
+        "failedItems": failed_items,
+    }
 
 
 def download_suggested_assets(
@@ -233,60 +396,64 @@ def download_suggested_assets(
     imported_assets = []
     imported_elements = []
     failed_items = []
+    temp_dirs: set[str] = set()
 
     for index, item in enumerate(items):
         kind = item.get("kind")
-        if kind not in {"image", "audio"}:
+        if kind != "image":
             failed_items.append(
                 {"index": index, "error": "Unsupported asset kind", "item": item}
             )
             continue
 
-        validation = validate_remote_asset(item.get("url", ""), kind)
-        if not validation["valid"]:
+        raw_url = str(item.get("url", "")).strip()
+        temp_dir = item.get("tempDir")
+        if isinstance(temp_dir, str) and temp_dir.strip():
+            temp_dirs.add(temp_dir)
+
+        if not raw_url or not os.path.isfile(raw_url):
             failed_items.append(
-                {"index": index, "error": validation["error"], "item": item}
+                {
+                    "index": index,
+                    "error": "Generated image file not found",
+                    "item": item,
+                }
             )
             continue
 
-        asset_dir = _project_asset_dir(project, kind)
-        extension = _guess_extension(item["url"], validation.get("contentType"))
-        filename = (
-            f"{_slugify(item.get('title', f'{kind}-{index}'))}-{index}{extension}"
+        result = library.ensure_project_asset_from_path(
+            project,
+            raw_url,
+            source_key=f"ai:image:{raw_url}",
+            name=item.get("title") or Path(raw_url).name,
+            kind="image",
         )
-        destination = asset_dir / filename
-        download = _download_file(item["url"], destination)
-        if not download["success"]:
+        if not result.get("success"):
             failed_items.append(
-                {"index": index, "error": download["error"], "item": item}
+                {
+                    "index": index,
+                    "error": result.get("error", "Could not import image"),
+                    "item": item,
+                }
             )
             continue
 
-        asset = library._build_project_asset(  # type: ignore[attr-defined]
-            "image" if kind == "image" else "audio",
-            str(destination),
-            name=item.get("title") or destination.name,
-            source_key=f"ai:{kind}:{item.get('url')}",
-        )
+        asset = result["data"]
         imported_assets.append(asset)
         imported_elements.append(
             {
-                "id": f"ai-{kind}-{index}",
-                "type": "image" if kind == "image" else "audio",
-                "subType": None if kind == "image" else "bgm",
+                "id": f"ai-image-{index}",
+                "type": "image",
                 "name": asset["name"],
                 "start": float(item.get("suggestedStart", 0)),
-                "end": float(item.get("suggestedEnd", item.get("duration", 5) or 5)),
+                "end": float(item.get("suggestedEnd", 5) or 5),
                 "assetId": asset["id"],
                 "url": asset["path"],
-                "volume": 30 if kind == "audio" else None,
-                "sourceUrl": item.get("url"),
+                "sourceUrl": raw_url,
                 "config": {
                     "aiSuggestion": {
-                        "reason": item.get("reason"),
-                        "sourceName": item.get("sourceName"),
-                        "sourcePageUrl": item.get("sourcePageUrl"),
-                        "license": item.get("license"),
+                        "description": item.get("description"),
+                        "coveredSegments": item.get("coveredSegments"),
                     }
                 },
             }
@@ -297,4 +464,5 @@ def download_suggested_assets(
         "importedAssets": imported_assets,
         "importedElements": imported_elements,
         "failedItems": failed_items,
+        "tempDirs": sorted(temp_dirs),
     }

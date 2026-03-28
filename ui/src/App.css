@@ -182,24 +182,6 @@
     border-right-color: var(--border);
   }
 }
-.custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 10px;
-}
-
-.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #475569;
-}
-
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   height: 16px;
@@ -232,9 +214,10 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .track-context-menu {
-  position: fixed;
-  z-index: 120;
   min-width: 10rem;
+}
+
+.track-context-menu__panel {
   overflow: hidden;
   background: rgba(2, 6, 23, 0.95);
   box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.7);
@@ -272,6 +255,8 @@ input[type="range"]::-moz-range-thumb {
   justify-content: center;
   text-align: center;
   color: white;
+  background: rgb(2 6 23 / 0.42);
+  backdrop-filter: blur(4px);
 }
 
 .app-overlay__panel {

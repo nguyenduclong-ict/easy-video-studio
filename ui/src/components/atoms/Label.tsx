@@ -7,7 +7,7 @@ interface LabelProps {
 
 const Label = memo(({ children, className = "" }: LabelProps) => (
   <label
-    className={`text-[8px] font-black text-slate-500 uppercase tracking-widest ${className}`}
+    className={`text-[8px] font-bold text-slate-500 uppercase tracking-widest ${className}`}
   >
     {children}
   </label>

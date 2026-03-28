@@ -14,7 +14,7 @@ interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
 const Select = memo(({ label, options = [], ...props }: SelectProps) => (
   <div className="space-y-1 w-full relative">
     {label && (
-      <label className="text-[8px] font-black text-slate-500 uppercase ml-1 tracking-widest">
+      <label className="text-[8px] font-bold text-slate-500 ml-1 tracking-widest">
         {label}
       </label>
     )}

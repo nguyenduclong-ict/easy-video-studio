@@ -14,7 +14,6 @@ import {
 import clsx from "clsx";
 
 function getCaptionPosition(position: ElementStyle["position"]) {
-  console.log("Calculating caption position for", position);
   if (Array.isArray(position) && position.length === 2) {
     return {
       justifyContent: "flex-start",
@@ -41,7 +40,11 @@ function getCaptionPosition(position: ElementStyle["position"]) {
       } as const;
     case "bottom":
     default:
-      return { justifyContent: "flex-end", alignItems: "center" } as const;
+      return {
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        alignItems: "center",
+      } as const;
   }
 }
 
@@ -140,7 +143,19 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     token: string;
   } | null>(null);
 
-  const elements = Array.isArray(project?.elements) ? project.elements : [];
+  const timelineTracks = project.config?.timelineTracks ?? [];
+  const enabledTrackIds = new Set(
+    timelineTracks
+      .filter((track) => track.enabled !== false)
+      .map((track) => track.id),
+  );
+  const elements = Array.isArray(project?.elements)
+    ? project.elements.filter((element) =>
+        element.trackId
+          ? timelineTracks.length === 0 || enabledTrackIds.has(element.trackId)
+          : true,
+      )
+    : [];
 
   useEffect(() => {
     let cancelled = false;
@@ -250,8 +265,8 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
   };
 
   return (
-    <div className="flex-1 bg-slate-950 flex flex-col relative overflow-hidden shadow-inner border-r border-slate-800 items-center shrink-0">
-      <div className="flex-1 w-full max-w-[900px] flex flex-col mx-auto h-full">
+    <div className="h-full w-full bg-slate-950 flex flex-col relative overflow-hidden shadow-inner items-center shrink-0">
+      <div className="flex-1 w-full flex flex-col mx-auto h-full">
         <div
           ref={previewContainerRef}
           className="flex-1 flex items-center justify-center relative p-0 overflow-hidden bg-slate-900/10"
@@ -312,34 +327,36 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 <ImageIcon size={60} className="text-slate-800 opacity-20" />
               )}
             </div>
-            <div
-              className="absolute inset-0 z-20 pointer-events-none flex px-4 py-6"
-              style={captionPosition}
-            >
-              <span
-                className={clsx(
-                  "inline-block px-3 py-1.5 rounded-lg text-[11px] font-bold tracking-tight line-clamp-2 leading-[1.625em]",
-                  activeCaptionStyle?.backgroundColor &&
-                    "shadow-2xl border border-white/5",
-                )}
-                style={{
-                  width: "fit-content",
-                  background:
-                    activeCaptionStyle?.backgroundEnabled === false
-                      ? "transparent"
-                      : (activeCaptionStyle?.backgroundColor ?? "#000000"),
-                  color: activeCaptionStyle?.color ?? "#FFFFFF",
-                  fontSize: `${activeCaptionStyle?.fontSize ?? 11}px`,
-                  fontFamily: activeCaptionStyle?.fontFamily ?? "Arial",
-                  textAlign: activeCaptionStyle?.textAlign ?? "center",
-                  whiteSpace: captionWrap ? "normal" : "nowrap",
-                  maxWidth: captionWrap ? "90%" : "none",
-                  minHeight: `calc(2 * 1.625em + 0.375rem * 2)`,
-                }}
+            {captionText && (
+              <div
+                className="absolute inset-0 z-20 pointer-events-none flex px-4 py-6"
+                style={captionPosition}
               >
-                {captionText}
-              </span>
-            </div>
+                <span
+                  className={clsx(
+                    "inline-block px-3 py-1.5 rounded-lg text-[11px] font-bold tracking-tight line-clamp-2 leading-[1.625em]",
+                    activeCaptionStyle?.backgroundColor &&
+                      "shadow-2xl border border-white/5",
+                  )}
+                  style={{
+                    width: "-webkit-fill-available",
+                    background:
+                      activeCaptionStyle?.backgroundEnabled === false
+                        ? "transparent"
+                        : (activeCaptionStyle?.backgroundColor ?? "#000000"),
+                    color: activeCaptionStyle?.color ?? "#FFFFFF",
+                    fontSize: `${activeCaptionStyle?.fontSize ?? 11}px`,
+                    fontFamily: activeCaptionStyle?.fontFamily ?? "Arial",
+                    textAlign: activeCaptionStyle?.textAlign ?? "center",
+                    whiteSpace: captionWrap ? "normal" : "nowrap",
+                    maxWidth: captionWrap ? "90%" : "none",
+                    minHeight: `calc(2 * 1.625em + 0.375rem * 2)`,
+                  }}
+                >
+                  {captionText}
+                </span>
+              </div>
+            )}
             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/preview:opacity-100 transition-opacity bg-black/30 z-30">
               <button
                 onClick={() => setIsPlaying(!isPlaying)}

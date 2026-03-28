@@ -1,5 +1,5 @@
 import type { ProjectElement } from "../types";
-import type { SnapComputationResult } from "../hooks/appShared";
+import type { SnapComputationResult } from "../hooks/aiStudio/appShared";
 
 export type SnapOperation = "move" | "resize-start" | "resize-end" | "drop";
 
@@ -8,6 +8,7 @@ interface ComputeTimelineSnapOptions {
   proposedStart: number;
   proposedEnd: number;
   elements: ProjectElement[];
+  extraTargets?: Array<{ time: number; sameTrack?: boolean }>;
   activeElementId?: string;
   currentTrackId?: string;
   pixelsPerSecond: number;
@@ -43,6 +44,7 @@ function isBetterCandidate(
 
 function collectSnapTargets(
   elements: ProjectElement[],
+  extraTargets: Array<{ time: number; sameTrack?: boolean }> = [],
   activeElementId?: string,
   currentTrackId?: string,
 ) {
@@ -68,6 +70,18 @@ function collectSnapTargets(
     }
   }
 
+  for (const target of extraTargets) {
+    const existing = targets.get(target.time);
+    const sameTrack = Boolean(target.sameTrack);
+    if (!existing) {
+      targets.set(target.time, { time: target.time, sameTrack });
+      continue;
+    }
+    if (!existing.sameTrack && sameTrack) {
+      targets.set(target.time, { time: target.time, sameTrack: true });
+    }
+  }
+
   return Array.from(targets.values());
 }
 
@@ -76,6 +90,7 @@ export function computeTimelineSnap({
   proposedStart,
   proposedEnd,
   elements,
+  extraTargets,
   activeElementId,
   currentTrackId,
   pixelsPerSecond,
@@ -84,7 +99,12 @@ export function computeTimelineSnap({
   maxTime = Number.POSITIVE_INFINITY,
 }: ComputeTimelineSnapOptions): SnapComputationResult {
   const thresholdSeconds = thresholdPx / pixelsPerSecond;
-  const targets = collectSnapTargets(elements, activeElementId, currentTrackId);
+  const targets = collectSnapTargets(
+    elements,
+    extraTargets,
+    activeElementId,
+    currentTrackId,
+  );
   let bestCandidate: SnapCandidate | null = null;
 
   for (const target of targets) {

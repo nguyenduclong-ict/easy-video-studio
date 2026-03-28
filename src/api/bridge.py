@@ -3,9 +3,12 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes
 import json
+import multiprocessing
 import os
+import queue
 import subprocess
 import sys
+import threading
 
 import webview
 
@@ -32,6 +35,12 @@ class Api:
         self._is_maximized = False
         self._restore_rect = None
         self._media_server = media_server
+        self._image_jobs: dict[str, dict] = {}
+        self._image_jobs_lock = threading.Lock()
+        self._stt_jobs: dict[str, dict] = {}
+        self._stt_jobs_lock = threading.Lock()
+        self._tts_jobs: dict[str, dict] = {}
+        self._tts_jobs_lock = threading.Lock()
 
     def _allow_media_path(self, path: str | None) -> None:
         if not self._media_server or not path:
@@ -50,6 +59,434 @@ class Api:
         project_file_path = result.get("projectFilePath")
         if isinstance(project_file_path, str):
             self._allow_media_path(project_file_path)
+
+    def _emit_frontend_event(self, event_name: str, payload: dict) -> None:
+        if not webview.windows:
+            return
+        serialized_payload = json.dumps(payload, ensure_ascii=False)
+        script = (
+            f'window.dispatchEvent(new CustomEvent("easy-video-editor:{event_name}", '
+            f"{{ detail: {serialized_payload} }}));"
+        )
+        try:
+            webview.windows[0].evaluate_js(script)
+        except Exception:
+            return
+
+    def _emit_image_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _emit_stt_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _emit_tts_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _watch_extract_script_job(
+        self,
+        job_id: str,
+        worker_process: multiprocessing.process.BaseProcess,
+        result_queue: multiprocessing.queues.Queue,
+    ) -> None:
+        final_result: dict | None = None
+
+        while True:
+            try:
+                message = result_queue.get(timeout=0.2)
+            except queue.Empty:
+                if worker_process.is_alive():
+                    continue
+                with self._stt_jobs_lock:
+                    job = self._stt_jobs.get(job_id)
+                    if not job:
+                        return
+                    if job.get("cancelled"):
+                        break
+                final_result = {
+                    "success": False,
+                    "error": "Tiến trình tách kịch bản đã dừng đột ngột.",
+                }
+                break
+
+            if not isinstance(message, dict):
+                continue
+
+            if message.get("type") == "progress":
+                self._emit_stt_event(
+                    "extract-job-progress",
+                    {
+                        "jobId": job_id,
+                        "stage": message.get("stage"),
+                        "message": message.get("message"),
+                    },
+                )
+                continue
+
+            if message.get("type") == "result":
+                payload = message.get("result")
+                final_result = payload if isinstance(payload, dict) else None
+                break
+
+        worker_process.join(timeout=1)
+        with self._stt_jobs_lock:
+            job = self._stt_jobs.pop(job_id, None)
+        if not job:
+            return
+
+        if job.get("cancelled"):
+            self._emit_stt_event("extract-job-cancelled", {"jobId": job_id})
+            return
+
+        if final_result and final_result.get("success"):
+            self._emit_stt_event(
+                "extract-job-completed",
+                {
+                    "jobId": job_id,
+                    "text": final_result.get("text"),
+                    "detectedLanguage": final_result.get("detectedLanguage"),
+                },
+            )
+            return
+
+        self._emit_stt_event(
+            "extract-job-failed",
+            {
+                "jobId": job_id,
+                "error": (
+                    final_result.get("error")
+                    if isinstance(final_result, dict)
+                    else "Không thể tách kịch bản."
+                ),
+            },
+        )
+
+    def _watch_voice_generation_job(
+        self,
+        job_id: str,
+        worker_process: multiprocessing.process.BaseProcess,
+        result_queue: multiprocessing.queues.Queue,
+    ) -> None:
+        final_result: dict | None = None
+
+        while True:
+            try:
+                message = result_queue.get(timeout=0.2)
+            except queue.Empty:
+                if worker_process.is_alive():
+                    continue
+                with self._tts_jobs_lock:
+                    job = self._tts_jobs.get(job_id)
+                    if not job:
+                        return
+                    if job.get("cancelled"):
+                        break
+                final_result = {
+                    "success": False,
+                    "error": "Tiến trình tạo giọng đọc đã dừng đột ngột.",
+                }
+                break
+
+            if not isinstance(message, dict):
+                continue
+
+            if message.get("type") == "progress":
+                self._emit_tts_event(
+                    "voice-job-progress",
+                    {
+                        "jobId": job_id,
+                        "stage": message.get("stage"),
+                        "message": message.get("message"),
+                    },
+                )
+                continue
+
+            if message.get("type") == "result":
+                payload = message.get("result")
+                final_result = payload if isinstance(payload, dict) else None
+                break
+
+        worker_process.join(timeout=1)
+        with self._tts_jobs_lock:
+            job = self._tts_jobs.pop(job_id, None)
+        if not job:
+            return
+
+        if job.get("cancelled"):
+            self._emit_tts_event("voice-job-cancelled", {"jobId": job_id})
+            return
+
+        if final_result and final_result.get("success"):
+            path = final_result.get("path")
+            if isinstance(path, str):
+                self._allow_media_path(path)
+            self._emit_tts_event(
+                "voice-job-completed",
+                {
+                    "jobId": job_id,
+                    "path": final_result.get("path"),
+                    "filename": final_result.get("filename"),
+                    "duration": final_result.get("duration"),
+                },
+            )
+            return
+
+        self._emit_tts_event(
+            "voice-job-failed",
+            {
+                "jobId": job_id,
+                "error": (
+                    final_result.get("error")
+                    if isinstance(final_result, dict)
+                    else "Không thể tạo giọng đọc."
+                ),
+            },
+        )
+
+    def _finalize_image_job(self, job_id: str) -> None:
+        cleanup_temp_dirs: list[str] = []
+        final_event_name = "image-job-completed"
+        final_payload: dict[str, object] = {"jobId": job_id}
+        with self._image_jobs_lock:
+            job = self._image_jobs.get(job_id)
+            if not job:
+                return
+            if job.get("status") == "failed":
+                final_event_name = "image-job-failed"
+                final_payload["error"] = job.get("error") or "Image generation failed"
+            elif job.get("cancelled"):
+                final_event_name = "image-job-cancelled"
+            if job.get("cleanupRequested"):
+                temp_dir = job.get("tempDir")
+                if isinstance(temp_dir, str) and temp_dir.strip():
+                    cleanup_temp_dirs.append(temp_dir)
+                self._image_jobs.pop(job_id, None)
+            else:
+                job["status"] = (
+                    "cancelled"
+                    if job.get("cancelled")
+                    else job.get("status", "completed")
+                )
+        self._emit_image_event(final_event_name, final_payload)
+        if cleanup_temp_dirs:
+            ai_search.cleanup_temp_dirs(cleanup_temp_dirs)
+
+    def _run_image_generation_worker(
+        self,
+        job_id: str,
+        aspect_ratio: str | None,
+    ) -> None:
+        while True:
+            work_item: dict | None = None
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if not job:
+                    return
+                for item_id in job.get("order", []):
+                    item = job["items"][item_id]
+                    if item.get("state") != "queued":
+                        continue
+                    if item.get("cancelRequested") or job.get("cancelled"):
+                        item["state"] = "cancelled"
+                        self._emit_image_event(
+                            "image-item-cancelled",
+                            {"jobId": job_id, "itemId": item_id},
+                        )
+                        continue
+                    item["state"] = "generating"
+                    work_item = {
+                        "index": item["index"],
+                        "itemId": item_id,
+                        "summary": item["summary"],
+                        "tempDir": job.get("tempDir"),
+                    }
+                    break
+            if work_item is None:
+                return
+
+            item_id = str(work_item["itemId"])
+            self._emit_image_event(
+                "image-item-generating",
+                {"jobId": job_id, "itemId": item_id},
+            )
+
+            try:
+                suggestion = ai_search.generate_image_suggestion(
+                    summary_item=work_item["summary"],
+                    index=int(work_item["index"]),
+                    aspect_ratio=aspect_ratio,
+                    temp_dir=str(work_item["tempDir"]),
+                )
+                self._allow_media_path(suggestion.get("url"))
+                self._allow_media_path(suggestion.get("thumbnailUrl"))
+            except Exception as exc:
+                with self._image_jobs_lock:
+                    job = self._image_jobs.get(job_id)
+                    if not job:
+                        return
+                    item = job["items"].get(item_id)
+                    if not item:
+                        return
+                    if item.get("cancelRequested") or job.get("cancelled"):
+                        item["state"] = "cancelled"
+                        event_name = "image-item-cancelled"
+                        event_payload = {"jobId": job_id, "itemId": item_id}
+                    else:
+                        item["state"] = "failed"
+                        item["error"] = str(exc)
+                        event_name = "image-item-failed"
+                        event_payload = {
+                            "jobId": job_id,
+                            "itemId": item_id,
+                            "error": str(exc),
+                        }
+                self._emit_image_event(event_name, event_payload)
+                continue
+
+            delete_paths: list[str] = []
+            event_name: str | None = None
+            event_payload: dict | None = None
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                job_cancelled = bool(job.get("cancelled")) if job else False
+                if not job:
+                    delete_paths.extend(
+                        [
+                            path
+                            for path in (
+                                suggestion.get("url"),
+                                suggestion.get("thumbnailUrl"),
+                            )
+                            if isinstance(path, str)
+                        ]
+                    )
+                    item = None
+                else:
+                    item = job["items"].get(item_id)
+                if item is None:
+                    pass
+                elif item.get("cancelRequested") or job_cancelled:
+                    item["state"] = "cancelled"
+                    delete_paths.extend(
+                        [
+                            path
+                            for path in (
+                                suggestion.get("url"),
+                                suggestion.get("thumbnailUrl"),
+                            )
+                            if isinstance(path, str)
+                        ]
+                    )
+                    event_name = "image-item-cancelled"
+                    event_payload = {"jobId": job_id, "itemId": item_id}
+                else:
+                    item["state"] = "done"
+                    item["suggestion"] = suggestion
+                    event_name = "image-item-done"
+                    event_payload = {
+                        "jobId": job_id,
+                        "itemId": item_id,
+                        "suggestion": suggestion,
+                    }
+            for path in delete_paths:
+                if os.path.isfile(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            if item is not None and event_name and event_payload:
+                self._emit_image_event(event_name, event_payload)
+
+    def _run_image_generation_job(
+        self,
+        job_id: str,
+        prompt_text: str,
+        target_duration: int,
+        aspect_ratio: str | None,
+        desired_image_count_min: int | None,
+        desired_image_count_max: int | None,
+        output_language: str | None,
+        parallelism: int,
+    ) -> None:
+        summary_result = ai_search.summarize_images(
+            prompt_text,
+            target_duration,
+            desired_image_count_min,
+            desired_image_count_max,
+            output_language,
+        )
+        if not summary_result.get("success"):
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if job is not None:
+                    job["status"] = "failed"
+                    job["error"] = summary_result.get("error") or "Summary failed"
+                    job["cleanupRequested"] = True
+            self._finalize_image_job(job_id)
+            return
+
+        summary_items = summary_result.get("items", [])
+        if not isinstance(summary_items, list) or not summary_items:
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if job is not None:
+                    job["status"] = "failed"
+                    job["error"] = "AI did not return any valid image descriptions"
+                    job["cleanupRequested"] = True
+            self._finalize_image_job(job_id)
+            return
+
+        temp_dir = ai_search.create_image_temp_dir()
+        summary_payload_items: list[dict] = []
+        with self._image_jobs_lock:
+            job = self._image_jobs.get(job_id)
+            if job is None:
+                ai_search.cleanup_temp_dirs([temp_dir])
+                return
+            job["tempDir"] = temp_dir
+            job["status"] = "running"
+            job["items"] = {}
+            job["order"] = []
+            for index, item in enumerate(summary_items):
+                item_id = str(item["id"])
+                job["order"].append(item_id)
+                job["items"][item_id] = {
+                    "index": index,
+                    "summary": item,
+                    "state": "queued",
+                    "cancelRequested": False,
+                    "error": None,
+                    "suggestion": None,
+                }
+                summary_payload_items.append(
+                    {
+                        **item,
+                        "generationState": "queued",
+                    }
+                )
+
+        self._emit_image_event(
+            "image-summary-ready",
+            {
+                "jobId": job_id,
+                "items": summary_payload_items,
+                "failedItems": summary_result.get("failedItems", []),
+            },
+        )
+
+        worker_count = max(1, min(parallelism, len(summary_payload_items)))
+        workers = [
+            threading.Thread(
+                target=self._run_image_generation_worker,
+                args=(job_id, aspect_ratio),
+                daemon=True,
+            )
+            for _ in range(worker_count)
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self._finalize_image_job(job_id)
 
     def _get_windows_scale_factor(self) -> float:
         if sys.platform != "win32":
@@ -460,6 +897,59 @@ class Api:
     ):
         return tts.generate_speech(text, voice, speed, pitch, output_dir)
 
+    def start_voice_generation_job(
+        self,
+        text: str,
+        voice: str,
+        speed: str,
+        pitch: float,
+        output_dir: str | None = None,
+    ):
+        try:
+            if not text.strip():
+                return {"success": False, "error": "Text is empty"}
+            job_id = f"voice-job-{os.urandom(6).hex()}"
+            ctx = multiprocessing.get_context("spawn")
+            result_queue = ctx.Queue()
+            worker_process = ctx.Process(
+                target=tts.run_voice_generation_job,
+                args=(text, voice, speed, pitch, output_dir, result_queue),
+                daemon=True,
+            )
+            with self._tts_jobs_lock:
+                self._tts_jobs[job_id] = {
+                    "process": worker_process,
+                    "queue": result_queue,
+                    "cancelled": False,
+                }
+            worker_process.start()
+            self._emit_tts_event("voice-job-started", {"jobId": job_id})
+            watcher = threading.Thread(
+                target=self._watch_voice_generation_job,
+                args=(job_id, worker_process, result_queue),
+                daemon=True,
+            )
+            watcher.start()
+            return {"success": True, "jobId": job_id}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def cancel_voice_generation_job(self, job_id: str):
+        try:
+            with self._tts_jobs_lock:
+                job = self._tts_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cancelled"] = True
+                worker_process = job.get("process")
+            if isinstance(worker_process, multiprocessing.process.BaseProcess):
+                if worker_process.is_alive():
+                    worker_process.terminate()
+                worker_process.join(timeout=1)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def run_stt(
         self,
         input_path: str,
@@ -487,6 +977,61 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+    def start_extract_script_job(
+        self,
+        input_path: str,
+        language: str,
+        model_name: str = "small",
+    ):
+        try:
+            if not input_path:
+                return {"success": False, "error": "Input path is empty"}
+            mode = self._infer_stt_mode(input_path)
+            job_id = f"extract-job-{os.urandom(6).hex()}"
+            ctx = multiprocessing.get_context("spawn")
+            result_queue = ctx.Queue()
+            worker_process = ctx.Process(
+                target=stt.run_extract_script_job,
+                args=(input_path, language, mode, model_name, result_queue),
+                daemon=True,
+            )
+            with self._stt_jobs_lock:
+                self._stt_jobs[job_id] = {
+                    "process": worker_process,
+                    "queue": result_queue,
+                    "cancelled": False,
+                }
+            worker_process.start()
+            self._emit_stt_event(
+                "extract-job-started",
+                {"jobId": job_id, "mode": mode},
+            )
+            watcher = threading.Thread(
+                target=self._watch_extract_script_job,
+                args=(job_id, worker_process, result_queue),
+                daemon=True,
+            )
+            watcher.start()
+            return {"success": True, "jobId": job_id}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def cancel_extract_script_job(self, job_id: str):
+        try:
+            with self._stt_jobs_lock:
+                job = self._stt_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cancelled"] = True
+                worker_process = job.get("process")
+            if isinstance(worker_process, multiprocessing.process.BaseProcess):
+                if worker_process.is_alive():
+                    worker_process.terminate()
+                worker_process.join(timeout=1)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def get_settings(self):
         try:
             return {"success": True, "data": get_settings()}
@@ -500,15 +1045,180 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
-    def search_images(self, script: str, target_duration: int):
+    def start_image_generation(
+        self,
+        prompt_text: str,
+        target_duration: int,
+        aspect_ratio: str | None = None,
+        desired_image_count_min: int | None = None,
+        desired_image_count_max: int | None = None,
+        output_language: str | None = None,
+        parallelism: int = 2,
+    ):
         try:
-            return ai_search.search_images(script, target_duration)
+            if not prompt_text.strip():
+                return {"success": False, "error": "Prompt is empty"}
+            job_id = f"image-job-{os.urandom(6).hex()}"
+            with self._image_jobs_lock:
+                self._image_jobs[job_id] = {
+                    "status": "summarizing",
+                    "cancelled": False,
+                    "cleanupRequested": False,
+                    "tempDir": None,
+                    "aspectRatio": aspect_ratio,
+                    "outputLanguage": output_language,
+                    "items": {},
+                    "order": [],
+                    "error": None,
+                }
+            worker = threading.Thread(
+                target=self._run_image_generation_job,
+                args=(
+                    job_id,
+                    prompt_text,
+                    target_duration,
+                    aspect_ratio,
+                    desired_image_count_min,
+                    desired_image_count_max,
+                    output_language,
+                    max(1, int(parallelism or 1)),
+                ),
+                daemon=True,
+            )
+            worker.start()
+            return {"success": True, "jobId": job_id}
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
-    def search_music(self, script: str, target_duration: int):
+    def cancel_image_generation(self, job_id: str):
         try:
-            return ai_search.search_music(script, target_duration)
+            events: list[tuple[str, dict]] = []
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cancelled"] = True
+                for item_id in job.get("order", []):
+                    item = job["items"].get(item_id)
+                    if not item:
+                        continue
+                    item["cancelRequested"] = True
+                    if item.get("state") == "queued":
+                        item["state"] = "cancelled"
+                        events.append(
+                            (
+                                "image-item-cancelled",
+                                {"jobId": job_id, "itemId": item_id},
+                            )
+                        )
+            for event_name, payload in events:
+                self._emit_image_event(event_name, payload)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def cancel_image_item(self, job_id: str, item_id: str):
+        try:
+            event_name = None
+            event_payload: dict | None = None
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                item = job.get("items", {}).get(item_id)
+                if not item:
+                    return {"success": True}
+                item["cancelRequested"] = True
+                if item.get("state") == "queued":
+                    item["state"] = "cancelled"
+                    event_name = "image-item-cancelled"
+                    event_payload = {"jobId": job_id, "itemId": item_id}
+            if event_name and event_payload:
+                self._emit_image_event(event_name, event_payload)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def retry_image_item(self, job_id: str, item_id: str):
+        try:
+            delete_paths: list[str] = []
+            aspect_ratio: str | None = None
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if not job:
+                    return {"success": False, "error": "Image job not found"}
+                item = job.get("items", {}).get(item_id)
+                if not item:
+                    return {"success": False, "error": "Image item not found"}
+                suggestion = item.get("suggestion")
+                if isinstance(suggestion, dict):
+                    delete_paths.extend(
+                        [
+                            path
+                            for path in (
+                                suggestion.get("url"),
+                                suggestion.get("thumbnailUrl"),
+                            )
+                            if isinstance(path, str)
+                        ]
+                    )
+                item["state"] = "queued"
+                item["cancelRequested"] = False
+                item["error"] = None
+                item["suggestion"] = None
+                job["cancelled"] = False
+                job["status"] = "running"
+                aspect_ratio = job.get("aspectRatio")
+            for path in delete_paths:
+                if os.path.isfile(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+            worker = threading.Thread(
+                target=self._retry_image_item_worker,
+                args=(job_id, aspect_ratio),
+                daemon=True,
+            )
+            worker.start()
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def _retry_image_item_worker(self, job_id: str, aspect_ratio: str | None) -> None:
+        self._run_image_generation_worker(job_id, aspect_ratio)
+        self._finalize_image_job(job_id)
+
+    def cleanup_image_generation(self, job_id: str):
+        try:
+            temp_dirs: list[str] = []
+            with self._image_jobs_lock:
+                job = self._image_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cleanupRequested"] = True
+                generating = any(
+                    item.get("state") == "generating"
+                    for item in job.get("items", {}).values()
+                )
+                if generating or job.get("status") == "running":
+                    job["cancelled"] = True
+                    for item in job.get("items", {}).values():
+                        item["cancelRequested"] = True
+                    return {"success": True}
+                temp_dir = job.get("tempDir")
+                if isinstance(temp_dir, str) and temp_dir.strip():
+                    temp_dirs.append(temp_dir)
+                self._image_jobs.pop(job_id, None)
+            if temp_dirs:
+                ai_search.cleanup_temp_dirs(temp_dirs)
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def rewrite_captions(self, script_text: str, caption_srt: str):
+        try:
+            return ai_search.rewrite_captions(script_text, caption_srt)
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 

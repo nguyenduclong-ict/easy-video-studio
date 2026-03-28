@@ -1,12 +1,15 @@
 import { memo } from "react";
 import { createPortal } from "react-dom";
 import Button from "./Button";
+import { useI18n } from "../../i18n";
 
 interface ConfirmDialogProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: () => void;
   message: string;
+  cancelLabel?: string;
+  confirmLabel?: string;
   width?: number;
 }
 
@@ -16,8 +19,12 @@ const ConfirmDialog = memo(
     onClose,
     onConfirm,
     message,
+    cancelLabel,
+    confirmLabel,
     width = 256,
   }: ConfirmDialogProps) => {
+    const { t } = useI18n();
+
     if (!isOpen) return null;
     if (typeof document === "undefined") return null;
     return createPortal(
@@ -37,10 +44,10 @@ const ConfirmDialog = memo(
             </div>
             <div className="flex justify-end gap-2 px-4 pb-4">
               <Button variant="secondary" size="sm" onClick={onClose}>
-                Hủy
+                {cancelLabel ?? t("Cancel")}
               </Button>
               <Button variant="danger" size="sm" onClick={onConfirm}>
-                Xóa
+                {confirmLabel ?? t("Confirm")}
               </Button>
             </div>
           </div>

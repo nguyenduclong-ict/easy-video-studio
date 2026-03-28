@@ -32,7 +32,7 @@ const ModalFrame = memo(
           <div
             className={`${width} bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden ring-1 ring-white/5`}
           >
-            <div className="flex h-10 justify-between items-center px-4 border-b border-slate-800 bg-slate-900/50">
+            <div className="flex h-10 flex-none justify-between items-center px-4 border-b border-slate-800 bg-slate-900/50">
               <div className="flex items-center gap-3 text-white">
                 <div className="p-1.5 bg-blue-500/10 rounded-lg text-blue-400">
                   {Icon && <Icon size={18} />}
@@ -43,7 +43,7 @@ const ModalFrame = memo(
               </div>
               <IconButton icon={X} onClick={onClose} />
             </div>
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-5">
+            <div className="scrollbar flex-1 overflow-y-auto p-5">
               {children}
             </div>
             {footer && (

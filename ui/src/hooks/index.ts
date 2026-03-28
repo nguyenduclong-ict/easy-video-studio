@@ -1,5 +1,5 @@
-export * from "./appShared";
-export * from "./useAIStudio";
+export * from "./aiStudio/appShared";
+export * from "./aiStudio/useAIStudio";
 export * from "./useEditorSettings";
 export * from "./useLibraryManager";
 export * from "./usePlaybackController";

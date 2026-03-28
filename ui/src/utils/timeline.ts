@@ -152,6 +152,7 @@ export function createEmptyTrack(idFactory: () => string): TimelineTrack {
   return {
     id: idFactory(),
     kind: null,
+    enabled: true,
   };
 }
 
@@ -166,6 +167,7 @@ export function normalizeProjectTimeline(
     .filter((track): track is TimelineTrack => Boolean(track?.id))
     .map((track) => ({
       id: track.id,
+      enabled: track.enabled !== false,
       kind:
         track.kind === "visual" ||
         track.kind === "audio" ||
@@ -260,7 +262,7 @@ export function normalizeProjectTimeline(
     if (trackId) {
       const track = tracks.find((item) => item.id === trackId);
       if (!track) {
-        tracks.push({ id: trackId, kind });
+        tracks.push({ id: trackId, kind, enabled: true });
       } else if (track.kind === null || track.kind === kind) {
         track.kind = kind;
       } else {
@@ -280,7 +282,7 @@ export function normalizeProjectTimeline(
           trackId = reusableTrack.id;
         } else {
           trackId = idFactory();
-          tracks.push({ id: trackId, kind });
+          tracks.push({ id: trackId, kind, enabled: true });
         }
         kindTrackMap.set(kind, trackId);
       }
@@ -298,6 +300,7 @@ export function normalizeProjectTimeline(
     );
     return {
       id: track.id,
+      enabled: track.enabled !== false,
       kind: assignedElement ? getElementTrackKind(assignedElement) : null,
     };
   });
@@ -309,6 +312,7 @@ export function normalizeProjectTimeline(
       );
       normalizedTracks.push({
         id: trackId as string,
+        enabled: true,
         kind: assignedElement ? getElementTrackKind(assignedElement) : null,
       });
     }

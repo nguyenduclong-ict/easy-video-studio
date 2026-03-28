@@ -195,7 +195,13 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
                 track_id = f"track-{index + 1}"
             if kind not in {"visual", "audio", "caption", None}:
                 kind = None
-            tracks.append({"id": track_id, "kind": kind})
+            tracks.append(
+                {
+                    "id": track_id,
+                    "kind": kind,
+                    "enabled": raw_track.get("enabled", True) is not False,
+                }
+            )
 
     raw_assets = data.get("assets")
     assets: list[dict[str, Any]] = []
@@ -254,7 +260,9 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
                     None,
                 )
                 if matching_track is None:
-                    tracks.append({"id": existing_track_id, "kind": kind})
+                    tracks.append(
+                        {"id": existing_track_id, "kind": kind, "enabled": True}
+                    )
                     matching_track = tracks[-1]
                 elif matching_track.get("kind") in {None, kind}:
                     matching_track["kind"] = kind
@@ -283,7 +291,9 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
                         )
                         if matching_track is None:
                             existing_track_id = f"track-{len(tracks) + 1}"
-                            tracks.append({"id": existing_track_id, "kind": kind})
+                            tracks.append(
+                                {"id": existing_track_id, "kind": kind, "enabled": True}
+                            )
                         else:
                             matching_track["kind"] = kind
                             existing_track_id = matching_track["id"]
@@ -308,6 +318,7 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
             None,
         )
         normalized_tracks.append({"id": track_id, "kind": kind})
+        normalized_tracks[-1]["enabled"] = track.get("enabled", True) is not False
 
     for track_id in used_track_ids:
         if not any(track["id"] == track_id for track in normalized_tracks):
@@ -319,13 +330,19 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
                 ),
                 None,
             )
-            normalized_tracks.append({"id": str(track_id), "kind": kind})
+            normalized_tracks.append(
+                {"id": str(track_id), "kind": kind, "enabled": True}
+            )
 
     if not normalized_tracks:
-        normalized_tracks.append({"id": "track-1", "kind": None})
+        normalized_tracks.append({"id": "track-1", "kind": None, "enabled": True})
     elif normalized_tracks[-1]["kind"] is not None:
         normalized_tracks.append(
-            {"id": f"track-{len(normalized_tracks) + 1}", "kind": None}
+            {
+                "id": f"track-{len(normalized_tracks) + 1}",
+                "kind": None,
+                "enabled": True,
+            }
         )
 
     next_config = {**config, "timelineTracks": normalized_tracks}
