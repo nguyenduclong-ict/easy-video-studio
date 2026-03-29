@@ -1,3 +1,4 @@
+from time import time
 import os
 import sys
 import threading
@@ -68,7 +69,9 @@ def main():
         print("[WEBVIEW] Renderer: unavailable")
 
     def on_start() -> None:
-        show_window()
+        # add a small delay to ensure the window is fully initialized before showing it
+        timer = threading.Timer(0.5, show_window)
+        timer.start()
         log_renderer()
 
     try:
