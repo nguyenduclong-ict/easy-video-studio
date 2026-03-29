@@ -1,8 +1,8 @@
 import os
+from dataclasses import dataclass
 from typing import TypedDict
 
 import numpy as np
-from moviepy import ImageClip
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .common import (
@@ -24,6 +24,14 @@ class LineBox(TypedDict):
     line_width: int
     text_height: int
     text_width: int
+
+
+@dataclass
+class CaptionBitmapSpec:
+    img: np.ndarray
+    pos: tuple[float, float]
+    start: float
+    duration: float
 
 
 def normalize_caption_font_key(font_family: str | None):
@@ -199,9 +207,9 @@ def caption_segments(text: str, start: float, end: float, effect_name: str | Non
     return segments
 
 
-def build_caption_clips(
+def build_caption_bitmaps(
     element: dict, start: float, end: float, target_resolution: tuple[int, int]
-):
+) -> list[CaptionBitmapSpec]:
     text = element.get("text", "")
     if not isinstance(text, str) or not text.strip():
         return []
@@ -264,7 +272,7 @@ def build_caption_clips(
     effective_stroke_width = stroke_width if stroke_enabled else 0
     line_gap = max(int(font_size * 0.2), scale_preview_value(2, preview_scale, 1))
 
-    clips = []
+    bitmaps: list[CaptionBitmapSpec] = []
     for seg_start, seg_end, seg_text in caption_segments(
         text.strip(), start, end, text_effect if isinstance(text_effect, str) else None
     ):
@@ -403,13 +411,13 @@ def build_caption_clips(
                     outer_padding_y,
                 )
             )
-            clip = (
-                ImageClip(np.array(image), transparent=True)
-                .with_position(resolved_position)
-                .with_start(seg_start)
-                .with_duration(max(seg_end - seg_start, 0.05))
+            clip = CaptionBitmapSpec(
+                img=np.array(image),
+                pos=(float(resolved_position[0]), float(resolved_position[1])),
+                start=float(seg_start),
+                duration=max(seg_end - seg_start, 0.05),
             )
-            clips.append(clip)
+            bitmaps.append(clip)
         except Exception as exc:
             fallback_font = ImageFont.load_default()
             fallback_image = Image.new(
@@ -419,20 +427,23 @@ def build_caption_clips(
             fallback_draw.text(
                 (0, 0), seg_text, font=fallback_font, fill=text_fill_rgba(text_color)
             )
-            clip = (
-                ImageClip(np.array(fallback_image), transparent=True)
-                .with_position(
-                    resolve_caption_position(
-                        style.get("position"),
-                        fallback_image.size,
-                        target_resolution,
-                        outer_padding_x,
-                        outer_padding_y,
-                    )
-                )
-                .with_start(seg_start)
-                .with_duration(max(seg_end - seg_start, 0.05))
+            fallback_position = resolve_caption_position(
+                style.get("position"),
+                fallback_image.size,
+                target_resolution,
+                outer_padding_x,
+                outer_padding_y,
             )
-            clips.append(clip)
+            clip = CaptionBitmapSpec(
+                img=np.array(fallback_image),
+                pos=(float(fallback_position[0]), float(fallback_position[1])),
+                start=float(seg_start),
+                duration=max(seg_end - seg_start, 0.05),
+            )
+            bitmaps.append(clip)
             print("Caption render fallback used:", str(exc))
-    return clips
+    return bitmaps
+
+
+CaptionBitmapClip = CaptionBitmapSpec
+build_caption_clips = build_caption_bitmaps

@@ -6,3 +6,5 @@ output/
 __pycache__/
 .gitnexus
 local/
+tmp/
+tmp_*

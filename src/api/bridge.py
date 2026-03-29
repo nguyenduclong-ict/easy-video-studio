@@ -9,10 +9,9 @@ import queue
 import subprocess
 import sys
 import threading
+import uuid
 
 import webview
-from moviepy.Clip import Clip
-from moviepy.tools import find_extension
 
 from src.api import ai_search, render, stt, tts
 from src.core.env import OUTPUT_DIR, TEMP_DIR
@@ -55,19 +54,26 @@ def _cleanup_export_output_path(path: str | None) -> None:
         return
 
 
+def _cleanup_export_temp_dir(path: str | None) -> None:
+    if not path or not isinstance(path, str):
+        return
+    try:
+        if os.path.isdir(path):
+            for child_name in os.listdir(path):
+                child_path = os.path.join(path, child_name)
+                if os.path.isdir(child_path):
+                    _cleanup_export_temp_dir(child_path)
+                else:
+                    _cleanup_export_output_path(child_path)
+            os.rmdir(path)
+    except Exception:
+        return
+
+
 def _resolve_export_temp_audio_path(
     output_path: str | None, audio_codec: str = "aac"
 ) -> str | None:
-    if not output_path or not isinstance(output_path, str):
-        return None
-    output_name = os.path.splitext(os.path.basename(output_path))[0]
-    if not output_name:
-        return None
-    audio_extension = find_extension(audio_codec)
-    return os.path.join(
-        TEMP_DIR,
-        f"{output_name}{Clip._TEMP_FILES_PREFIX}wvf_snd.{audio_extension}",
-    )
+    return None
 
 
 class Api:
@@ -180,6 +186,7 @@ class Api:
         if job.get("cancelled"):
             _cleanup_export_output_path(job.get("outputPath"))
             _cleanup_export_output_path(job.get("tempAudioPath"))
+            _cleanup_export_temp_dir(job.get("tempWorkDir"))
             self._emit_export_event("export-video-cancelled", {"jobId": job_id})
             return
 
@@ -1069,7 +1076,13 @@ class Api:
                 return {"success": False, "error": "Invalid export config"}
             output_path = render.resolve_export_output_path(config_payload)
             temp_audio_path = _resolve_export_temp_audio_path(output_path)
+            temp_work_dir = os.path.join(
+                TEMP_DIR,
+                f"render-{job_id}-{uuid.uuid4().hex[:12]}",
+            )
+            os.makedirs(temp_work_dir, exist_ok=True)
             config_payload["outputPath"] = output_path
+            config_payload["_renderWorkDir"] = temp_work_dir
             config_json = json.dumps(config_payload)
             ctx = multiprocessing.get_context("spawn")
             result_queue = ctx.Queue()
@@ -1085,6 +1098,7 @@ class Api:
                     "cancelled": False,
                     "outputPath": output_path,
                     "tempAudioPath": temp_audio_path,
+                    "tempWorkDir": temp_work_dir,
                 }
             self._allow_media_path(output_path)
             worker_process.start()

@@ -67,10 +67,7 @@ const FORMAT_OPTIONS: Array<{
 
 function formatElapsedTime(seconds: number | null | undefined) {
   if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
-    return "0.0s";
-  }
-  if (seconds < 10) {
-    return `${seconds.toFixed(1)}s`;
+    return "0s";
   }
 
   const roundedSeconds = Math.round(seconds);
@@ -87,6 +84,9 @@ export default function ExportVideoModal() {
   const isOpen = useProjectSessionStore((state) => state.isExportModalOpen);
   const isRendering = useProjectSessionStore((state) => state.isRendering);
   const aspectRatio = useProjectSessionStore((state) => state.aspectRatio);
+  const exportElapsedSeconds = useProjectSessionStore(
+    (state) => state.exportElapsedSeconds,
+  );
   const exportProgress = useProjectSessionStore(
     (state) => state.exportProgress,
   );
@@ -225,7 +225,7 @@ export default function ExportVideoModal() {
             <span>{t("Video")}</span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <Select
               label={t("Resolution")}
               value={exportSettings.resolution}
@@ -332,17 +332,15 @@ export default function ExportVideoModal() {
           <div className="space-y-2 rounded-lg border border-blue-500/20 bg-blue-500/10 px-3 py-3 text-blue-200">
             <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em]">
               <span>{exportProgress?.message ?? t("Rendering...")}</span>
-              <span>{exportProgress?.percent ?? 0}%</span>
+              <span className="normal-case">
+                {formatElapsedTime(exportElapsedSeconds)}
+              </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-slate-950/60">
               <div
                 className="h-full rounded-full bg-blue-400 transition-[width] duration-150"
                 style={{ width: `${exportProgress?.percent ?? 0}%` }}
               />
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-medium text-blue-100/90">
-              <span>{t("Render time")}</span>
-              <span>{formatElapsedTime(exportProgress?.elapsedSeconds)}</span>
             </div>
           </div>
         ) : null}

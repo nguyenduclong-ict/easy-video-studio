@@ -174,6 +174,7 @@ const App = () => {
       cancelExportVideo: projectSession.cancelExportVideo,
       closeExportResult: projectSession.closeExportResult,
       closeProject: projectSession.closeProject,
+      exportElapsedSeconds: projectSession.exportElapsedSeconds,
       exportProgress: projectSession.exportProgress,
       exportResult: projectSession.exportResult,
       duration: projectSession.duration,

@@ -54,7 +54,7 @@ function getElapsedSeconds(startedAtMs: number | null) {
   if (startedAtMs == null) {
     return null;
   }
-  return Math.max((Date.now() - startedAtMs) / 1000, 0);
+  return Math.max(Math.floor((Date.now() - startedAtMs) / 1000), 0);
 }
 
 function cloneProjectSnapshot(project: Project) {
@@ -82,16 +82,17 @@ export function useProjectSession() {
     buildDefaultExportSettings("9:16"),
   );
   const [exportProgress, setExportProgress] = useState<{
-    elapsedSeconds?: number | null;
     message: string;
     percent: number;
     stage: string;
   } | null>(null);
+  const [exportElapsedSeconds, setExportElapsedSeconds] = useState<
+    number | null
+  >(null);
   const [exportResult, setExportResult] = useState<{
     isOpen: boolean;
     message: string;
     path: string | null;
-    renderDurationSeconds?: number | null;
     tone: "success" | "error";
   } | null>(null);
 
@@ -102,6 +103,7 @@ export function useProjectSession() {
   const defaultExportDirectoryRef = useRef("");
   const exportJobIdRef = useRef<string | null>(null);
   const exportStartedAtRef = useRef<number | null>(null);
+  const exportTimerIntervalRef = useRef<number | null>(null);
   const pendingCancelExportRef = useRef(false);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -287,32 +289,31 @@ export function useProjectSession() {
     };
   }, [refreshRecentProjects]);
 
-  useEffect(() => {
-    if (!isRendering || exportStartedAtRef.current == null) {
-      return;
+  const stopExportTimer = useCallback(() => {
+    if (exportTimerIntervalRef.current != null) {
+      window.clearInterval(exportTimerIntervalRef.current);
+      exportTimerIntervalRef.current = null;
     }
-    const intervalId = window.setInterval(() => {
-      setExportProgress((prev) =>
-        prev
-          ? {
-              ...prev,
-              elapsedSeconds: getElapsedSeconds(exportStartedAtRef.current),
-            }
-          : prev,
-      );
-    }, 250);
-    return () => window.clearInterval(intervalId);
-  }, [isRendering]);
+  }, []);
+
+  const startExportTimer = useCallback(() => {
+    exportStartedAtRef.current = Date.now();
+    setExportElapsedSeconds(0);
+    stopExportTimer();
+    exportTimerIntervalRef.current = window.setInterval(() => {
+      setExportElapsedSeconds(getElapsedSeconds(exportStartedAtRef.current));
+    }, 1000);
+  }, [stopExportTimer]);
+
+  useEffect(() => stopExportTimer, [stopExportTimer]);
 
   useEffect(() => {
     const onExportStarted = () => {
-      exportStartedAtRef.current = Date.now();
       setIsRendering(true);
       setExportProgress({
         stage: "preparing",
         message: t("Preparing export..."),
         percent: 0,
-        elapsedSeconds: 0,
       });
     };
 
@@ -325,7 +326,6 @@ export function useProjectSession() {
             ? detail.message
             : t("Rendering video..."),
         percent: typeof detail?.percent === "number" ? detail.percent : 0,
-        elapsedSeconds: getElapsedSeconds(exportStartedAtRef.current),
       });
     };
 
@@ -335,6 +335,7 @@ export function useProjectSession() {
       pendingCancelExportRef.current = false;
       setIsCancellingExport(false);
       setIsRendering(false);
+      stopExportTimer();
       setIsExportModalOpen(false);
       const elapsedSeconds = getElapsedSeconds(exportStartedAtRef.current);
       exportStartedAtRef.current = null;
@@ -345,18 +346,14 @@ export function useProjectSession() {
             ? detail.message
             : t("Export complete"),
         percent: 100,
-        elapsedSeconds,
       });
+      setExportElapsedSeconds(elapsedSeconds);
       setExportResult({
         isOpen: true,
         message: t("Exported video to: {{path}}", {
           path: typeof detail?.path === "string" ? detail.path : "",
         }),
         path: typeof detail?.path === "string" ? detail.path : null,
-        renderDurationSeconds:
-          typeof detail?.renderDurationSeconds === "number"
-            ? detail.renderDurationSeconds
-            : null,
         tone: "success",
       });
     };
@@ -367,6 +364,7 @@ export function useProjectSession() {
       pendingCancelExportRef.current = false;
       setIsCancellingExport(false);
       setIsRendering(false);
+      stopExportTimer();
       setIsExportModalOpen(false);
       const elapsedSeconds = getElapsedSeconds(exportStartedAtRef.current);
       exportStartedAtRef.current = null;
@@ -377,8 +375,8 @@ export function useProjectSession() {
             ? detail.message
             : t("Export failed"),
         percent: 0,
-        elapsedSeconds,
       });
+      setExportElapsedSeconds(elapsedSeconds);
       setExportResult({
         isOpen: true,
         message: t("Export error: {{error}}", {
@@ -397,8 +395,10 @@ export function useProjectSession() {
       pendingCancelExportRef.current = false;
       setIsCancellingExport(false);
       setIsRendering(false);
+      stopExportTimer();
       setIsExportModalOpen(false);
       exportStartedAtRef.current = null;
+      setExportElapsedSeconds(null);
       setExportProgress(null);
     };
 
@@ -445,7 +445,7 @@ export function useProjectSession() {
         onExportCancelled,
       );
     };
-  }, [t]);
+  }, [stopExportTimer, t]);
 
   useEffect(() => {
     if (!project) {
@@ -621,6 +621,7 @@ export function useProjectSession() {
 
   async function confirmExportVideo() {
     if (!project) return;
+    startExportTimer();
     setIsRendering(true);
     setIsCancellingExport(false);
     pendingCancelExportRef.current = false;
@@ -659,6 +660,7 @@ export function useProjectSession() {
       } else {
         exportJobIdRef.current = null;
         pendingCancelExportRef.current = false;
+        stopExportTimer();
         setIsRendering(false);
         setIsExportModalOpen(false);
         setExportResult({
@@ -671,6 +673,7 @@ export function useProjectSession() {
     } catch (err) {
       exportJobIdRef.current = null;
       pendingCancelExportRef.current = false;
+      stopExportTimer();
       setIsRendering(false);
       setIsExportModalOpen(false);
       setExportResult({
@@ -742,6 +745,7 @@ export function useProjectSession() {
     closeProject,
     duration,
     cancelExportVideo,
+    exportElapsedSeconds,
     generateTrackId,
     handleBrowseProjectDirectory,
     handleExportVideo,

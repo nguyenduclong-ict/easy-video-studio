@@ -23,6 +23,9 @@ function formatRenderDuration(seconds: number) {
 export default function ExportVideoResultDialog() {
   const { t } = useI18n();
   const exportResult = useProjectSessionStore((state) => state.exportResult);
+  const exportElapsedSeconds = useProjectSessionStore(
+    (state) => state.exportElapsedSeconds,
+  );
   const closeExportResult = useProjectSessionStore(
     (state) => state.closeExportResult,
   );
@@ -33,8 +36,8 @@ export default function ExportVideoResultDialog() {
   const isOpen = exportResult?.isOpen ?? false;
   const isSuccess = exportResult?.tone === "success";
   const renderDurationLabel =
-    typeof exportResult?.renderDurationSeconds === "number"
-      ? formatRenderDuration(exportResult.renderDurationSeconds)
+    typeof exportElapsedSeconds === "number"
+      ? formatRenderDuration(exportElapsedSeconds)
       : null;
 
   return (
