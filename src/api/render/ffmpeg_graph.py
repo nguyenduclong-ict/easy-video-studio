@@ -312,6 +312,10 @@ def build_ffmpeg_command(
         "0.5",
         "-progress",
         "pipe:1",
+        "-filter_threads",
+        str(encoder_settings.filter_threads),
+        "-filter_complex_threads",
+        str(encoder_settings.filter_complex_threads),
         *input_args,
         "-filter_complex_script",
         filter_script_path,
@@ -355,6 +359,13 @@ def build_ffmpeg_command(
     print(f"  Command args: {len(command)}")
     print(f"  Selected codec: {encoder_settings.codec}")
     print(f"  Encoder mode: {encoder_settings.encoder_mode}")
+    print(f"  CPU budget: {encoder_settings.cpu_budget_percent}%")
+    print(
+        "  Thread caps:"
+        f" encode={encoder_settings.threads},"
+        f" filter={encoder_settings.filter_threads},"
+        f" filter_complex={encoder_settings.filter_complex_threads}"
+    )
     print("  Command preview:")
     command_text = " ".join(shlex.quote(part) for part in command)
     with open(command_log_path, "w", encoding="utf-8") as command_file:

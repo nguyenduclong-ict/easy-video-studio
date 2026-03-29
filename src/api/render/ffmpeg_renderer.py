@@ -57,6 +57,13 @@ def render_video_ffmpeg(
     print(
         f"  FFmpeg Inputs: {len(plan.visual_specs) + len(plan.audio_specs) + len(plan.caption_specs)}"
     )
+    print(f"  CPU Budget: {encoder_settings.cpu_budget_percent}%")
+    print(
+        "  Thread Caps:"
+        f" encode={encoder_settings.threads},"
+        f" filter={encoder_settings.filter_threads},"
+        f" filter_complex={encoder_settings.filter_complex_threads}"
+    )
 
     if progress_callback:
         progress_callback(
@@ -67,7 +74,13 @@ def render_video_ffmpeg(
             }
         )
     try:
-        run_ffmpeg(command, progress_duration, plan.work_dir, progress_callback)
+        run_ffmpeg(
+            command,
+            progress_duration,
+            plan.work_dir,
+            encoder_settings,
+            progress_callback,
+        )
     finally:
         if os.path.isdir(plan.work_dir):
             shutil.rmtree(plan.work_dir, ignore_errors=True)
