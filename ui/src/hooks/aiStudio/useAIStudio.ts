@@ -182,6 +182,18 @@ export function useAIStudio({
     setAiTaskError(null);
   }
 
+  async function cleanupImageGenerationJob(jobId: string | null) {
+    if (!jobId) {
+      return;
+    }
+    const cleanupRes = await pyApi.cleanupImageGeneration(jobId);
+    if (!cleanupRes.success) {
+      throw new Error(
+        cleanupRes.error ?? t("Could not clean up the image generation job."),
+      );
+    }
+  }
+
   async function handleSelectExtractSource() {
     const res = await pyApi.selectSourceVideo();
     if (!res.success || !res.path) {
@@ -250,7 +262,7 @@ export function useAIStudio({
     resetImageGenerationState();
   }
 
-  function requestCloseAiFeature() {
+  async function requestCloseAiFeature() {
     if (
       activeAiFeature === "image" &&
       (imageGenerationPhase === "summarizing" ||
@@ -261,6 +273,16 @@ export function useAIStudio({
         setShowCloseImageConfirm(true);
       }
       return;
+    }
+    if (activeAiFeature === "image" && imageGenerationJobId) {
+      try {
+        await cleanupImageGenerationJob(imageGenerationJobId);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setAiTaskError(message);
+        alert(message);
+        return;
+      }
     }
     closeAiFeature();
   }
@@ -559,6 +581,9 @@ export function useAIStudio({
           },
         };
       });
+      if (imageGenerationJobId) {
+        await cleanupImageGenerationJob(imageGenerationJobId);
+      }
       if (imageGenerationJobId && isImageGenerating) {
         setAiSuggestions((prev) =>
           prev.map((item) =>

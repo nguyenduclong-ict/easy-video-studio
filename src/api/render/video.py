@@ -14,6 +14,8 @@ from moviepy import (
 )
 from proglog import ProgressBarLogger
 
+from src.core.env import TEMP_DIR
+
 from .caption import build_caption_clips
 from .common import (
     download_if_url,
@@ -456,6 +458,8 @@ def render_video(
         if include_audio and audio_clips:
             write_options["audio_codec"] = "aac"
             write_options["audio_bitrate"] = audio_bitrate
+            write_options["temp_audiofile_path"] = TEMP_DIR
+            write_options["remove_temp"] = True
         else:
             write_options["audio"] = False
 

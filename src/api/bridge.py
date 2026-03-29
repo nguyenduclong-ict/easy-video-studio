@@ -11,9 +11,11 @@ import sys
 import threading
 
 import webview
+from moviepy.Clip import Clip
+from moviepy.tools import find_extension
 
 from src.api import ai_search, render, stt, tts
-from src.core.env import OUTPUT_DIR
+from src.core.env import OUTPUT_DIR, TEMP_DIR
 from src.core import library, project, subtitles
 from src.core.media_server import MediaServer
 from src.core.settings import get_settings, save_settings
@@ -51,6 +53,21 @@ def _cleanup_export_output_path(path: str | None) -> None:
             os.remove(path)
     except Exception:
         return
+
+
+def _resolve_export_temp_audio_path(
+    output_path: str | None, audio_codec: str = "aac"
+) -> str | None:
+    if not output_path or not isinstance(output_path, str):
+        return None
+    output_name = os.path.splitext(os.path.basename(output_path))[0]
+    if not output_name:
+        return None
+    audio_extension = find_extension(audio_codec)
+    return os.path.join(
+        TEMP_DIR,
+        f"{output_name}{Clip._TEMP_FILES_PREFIX}wvf_snd.{audio_extension}",
+    )
 
 
 class Api:
@@ -162,6 +179,7 @@ class Api:
 
         if job.get("cancelled"):
             _cleanup_export_output_path(job.get("outputPath"))
+            _cleanup_export_output_path(job.get("tempAudioPath"))
             self._emit_export_event("export-video-cancelled", {"jobId": job_id})
             return
 
@@ -1050,6 +1068,7 @@ class Api:
             if not isinstance(config_payload, dict):
                 return {"success": False, "error": "Invalid export config"}
             output_path = render.resolve_export_output_path(config_payload)
+            temp_audio_path = _resolve_export_temp_audio_path(output_path)
             config_payload["outputPath"] = output_path
             config_json = json.dumps(config_payload)
             ctx = multiprocessing.get_context("spawn")
@@ -1065,6 +1084,7 @@ class Api:
                     "queue": result_queue,
                     "cancelled": False,
                     "outputPath": output_path,
+                    "tempAudioPath": temp_audio_path,
                 }
             self._allow_media_path(output_path)
             worker_process.start()

@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 from pathlib import Path
 
 import webview
@@ -57,9 +58,22 @@ def main():
         if window is not None:
             window.show()
 
+    def log_renderer() -> None:
+        for _ in range(100):
+            renderer = getattr(webview, "renderer", None)
+            if renderer:
+                print(f"[WEBVIEW] Renderer: {renderer}")
+                return
+            threading.Event().wait(0.05)
+        print("[WEBVIEW] Renderer: unavailable")
+
+    def on_start() -> None:
+        show_window()
+        log_renderer()
+
     try:
         webview.start(
-            func=show_window,
+            func=on_start,
             debug=bool(dev_server_url and debug),
             storage_path=str(cache_dir),
         )
