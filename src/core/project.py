@@ -11,8 +11,7 @@ from uuid import uuid4
 from src.core.element import Element
 from src.core.env import PROJECTS_DIR, RECENT_PROJECTS_PATH
 
-TrackKind = Literal["visual", "audio", "caption", None]
-LEGACY_TRANSITION_MATCH_WINDOW = 0.1
+TrackKind = Literal["visual", "audio", "caption", "effect", None]
 DEFAULT_TRANSITION_DURATION = 1.0
 
 
@@ -42,6 +41,8 @@ def _element_track_kind(element: dict[str, Any]) -> TrackKind:
         return "audio"
     if el_type == "caption":
         return "caption"
+    if el_type == "effect":
+        return "effect"
     return None
 
 
@@ -95,6 +96,7 @@ def _normalize_element_payload(element: dict[str, Any]) -> dict[str, Any]:
 
     next_element["transitionStart"] = transition_start
     next_element["transitionEnd"] = transition_end
+    next_element.pop("effects", None)
     next_element.pop("sourceStart", None)
     next_element.pop("sourceEnd", None)
     next_element.pop("transitionType", None)
@@ -139,45 +141,6 @@ def _ensure_project_asset(
     return element
 
 
-def _assign_legacy_transition(
-    visuals: list[dict[str, Any]],
-    transition_element: dict[str, Any],
-) -> None:
-    transition_start = transition_element.get("transitionStart")
-    if not isinstance(transition_start, dict):
-        return
-
-    target = next(
-        (
-            element
-            for element in visuals
-            if abs(
-                float(element.get("start", 0))
-                - float(transition_element.get("start", 0))
-            )
-            <= LEGACY_TRANSITION_MATCH_WINDOW
-        ),
-        None,
-    )
-    if target is not None:
-        target["transitionStart"] = transition_start
-        return
-
-    target = next(
-        (
-            element
-            for element in visuals
-            if abs(
-                float(element.get("end", 0)) - float(transition_element.get("end", 0))
-            )
-            <= LEGACY_TRANSITION_MATCH_WINDOW
-        ),
-        None,
-    )
-    if target is not None:
-        target["transitionEnd"] = transition_start
-
-
 def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
     config = data.get("config")
     if not isinstance(config, dict):
@@ -193,7 +156,7 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
             kind = raw_track.get("kind")
             if not isinstance(track_id, str) or not track_id:
                 track_id = f"track-{index + 1}"
-            if kind not in {"visual", "audio", "caption", None}:
+            if kind not in {"visual", "audio", "caption", "effect", None}:
                 kind = None
             tracks.append(
                 {
@@ -227,27 +190,30 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
 
     elements_data = data.get("elements", [])
     validated_elements: list[dict[str, Any]] = []
-    visuals: list[dict[str, Any]] = []
-    legacy_transition_elements: list[dict[str, Any]] = []
+    visual_ids: set[str] = set()
     kind_to_track_id: dict[str, str] = {}
 
     for el in elements_data:
         normalized_candidate = _normalize_element_payload(el)
         el_obj = Element(**normalized_candidate)
         element = el_obj.model_dump(exclude_none=True)
-        if element.get("type") == "effect" and element.get("subType") == "transition":
-            legacy_transition_elements.append(element)
-            continue
-        if element.get("type") == "effect":
-            continue
         if element.get("type") in {"image", "video", "audio"}:
             element = _ensure_project_asset(assets, assets_by_key, element)
         if element.get("type") in {"image", "video"}:
-            visuals.append(element)
+            visual_ids.add(str(element.get("id")))
         validated_elements.append(element)
 
-    for legacy_transition in legacy_transition_elements:
-        _assign_legacy_transition(visuals, legacy_transition)
+    for element in validated_elements:
+        if (
+            element.get("type") == "effect"
+            and element.get("subType") == "visual-effect"
+        ):
+            target_element_id = element.get("targetElementId")
+            if (
+                not isinstance(target_element_id, str)
+                or target_element_id not in visual_ids
+            ):
+                element["targetElementId"] = None
 
     for element in validated_elements:
         kind = _element_track_kind(element)

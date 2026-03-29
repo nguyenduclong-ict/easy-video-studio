@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, MousePointer2, Settings, Stars, Wind } from "lucide-react";
+import {
+  Download,
+  MousePointer2,
+  Settings,
+  Sparkles,
+  Wind,
+} from "lucide-react";
 import { Button, Input, SectionHeader, Select } from "../atoms";
 import {
   ColorPickerField,
@@ -24,11 +30,27 @@ import {
   CAPTION_FONT_OPTIONS,
   normalizeCaptionFontFamily,
 } from "../../utils/captionFonts";
+import {
+  createDefaultEffectParams,
+  getVisualEffectParamDefinitions,
+  isVisualEffectElement,
+  VISUAL_EFFECT_OPTIONS,
+  type VisualEffectType,
+} from "../../utils/effects";
 
 const MIN_TRIM_WINDOW = 0.2;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+function getNumericEffectParam(
+  params: Record<string, unknown> | undefined,
+  key: string,
+  fallback: number,
+) {
+  const value = params?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function getTrimWindow(element: ProjectElement | undefined) {
@@ -153,16 +175,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   const isVisualSelected =
     selectedIds.length > 0 &&
     selectedElements.every((el) => el.type === "image" || el.type === "video");
-  const effectOptions = [
-    { label: t("No effect"), value: "none" },
-    { label: t("Black & White"), value: "blackwhite" },
-    { label: t("Invert"), value: "invert" },
-    { label: "Mirror X", value: "mirror_x" },
-    { label: "Mirror Y", value: "mirror_y" },
-    { label: "Gamma", value: "gamma" },
-    { label: "Painting", value: "painting" },
-    { label: "Noise", value: "noise" },
-  ];
   const transitionOptions = [
     { label: t("No transition"), value: "none" },
     { label: "Fade", value: "fade" },
@@ -222,11 +234,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedElements.every((element) => Boolean(element.config?.mute)) &&
     Boolean(selectedElements[0]?.config?.mute);
 
-  const sharedEffect = getSharedValue(
-    selectedElements,
-    (element) => element.fx ?? "none",
-    "none",
-  );
   const sharedTransitionStart = getSharedValue(
     selectedElements,
     (element) => element.transitionStart?.type ?? "none",
@@ -373,6 +380,26 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedIds.length === 1 && selectedElementData?.type === "caption"
       ? selectedElementData
       : null;
+  const activeVisualElement =
+    selectedIds.length === 1 &&
+    (selectedElementData?.type === "image" ||
+      selectedElementData?.type === "video")
+      ? selectedElementData
+      : null;
+  const activeEffectElement =
+    selectedIds.length === 1 && isVisualEffectElement(selectedElementData)
+      ? selectedElementData
+      : null;
+  const activeEffectType = activeEffectElement?.effectType ?? "float";
+  const activeEffectParamDefinitions =
+    getVisualEffectParamDefinitions(activeEffectType);
+  const linkedEffectClips = activeVisualElement
+    ? (project?.elements ?? []).filter(
+        (element) =>
+          isVisualEffectElement(element) &&
+          element.targetElementId === activeVisualElement.id,
+      )
+    : [];
 
   useEffect(() => {
     return () => {
@@ -491,6 +518,31 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
   function updateCaptionStyle(style: Partial<ElementStyle>) {
     onBulkUpdate({ style } as Partial<ProjectElement>);
+  }
+
+  function updateActiveEffectParam(key: string, nextValue: string) {
+    if (!activeEffectElement) {
+      return;
+    }
+
+    const definition = activeEffectParamDefinitions.find(
+      (item) => item.key === key,
+    );
+    if (!definition) {
+      return;
+    }
+
+    const parsedValue = parseFloat(nextValue);
+    const normalizedValue = Number.isFinite(parsedValue)
+      ? clamp(parsedValue, definition.min, definition.max)
+      : definition.defaultValue;
+
+    onUpdateElement(activeEffectElement.id, {
+      params: {
+        ...(activeEffectElement.params ?? {}),
+        [key]: normalizedValue,
+      },
+    });
   }
 
   function commitCaptionText(nextText: string) {
@@ -628,20 +680,47 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               <div className="space-y-4 animate-in fade-in">
                 <PropertySection title={t("Effects")}>
                   <div className="flex items-center gap-2 mb-1 px-1">
-                    <Stars size={10} className="text-purple-400" />
+                    <Sparkles size={10} className="text-purple-400" />
                   </div>
-                  <Select
-                    value={sharedEffect}
-                    onChange={(e) =>
-                      onBulkUpdate({
-                        fx:
-                          e.target.value === "none"
-                            ? undefined
-                            : e.target.value,
-                      })
-                    }
-                    options={effectOptions}
-                  />
+                  {activeVisualElement ? (
+                    <div className="space-y-2">
+                      {linkedEffectClips.length > 0 ? (
+                        linkedEffectClips.map((effect) => (
+                          <div
+                            key={effect.id}
+                            className="rounded-xl border border-slate-800 bg-slate-950/60 p-2"
+                          >
+                            <div className="mb-1 text-[10px] font-semibold text-slate-100">
+                              {t(
+                                VISUAL_EFFECT_OPTIONS.find(
+                                  (option) =>
+                                    option.value === effect.effectType,
+                                )?.label ??
+                                  effect.effectType ??
+                                  "Effect",
+                              )}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2 text-[9px] text-slate-400">
+                              <div>{`${t("Start")}: ${effect.start.toFixed(1)}s`}</div>
+                              <div>{`${t("End")}: ${effect.end.toFixed(1)}s`}</div>
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-[10px] text-slate-400">
+                          {t(
+                            "Drag effect presets onto the timeline or directly onto this visual to create effect clips.",
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-[10px] text-slate-400">
+                      {t(
+                        "Select one image or video to inspect linked effect clips.",
+                      )}
+                    </div>
+                  )}
                 </PropertySection>
 
                 <PropertySection title={t("Transition")}>
@@ -664,6 +743,93 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                   </div>
                 </PropertySection>
               </div>
+            ) : null}
+
+            {activeEffectElement ? (
+              <PropertySection title={t("Effect clip")}>
+                <div className="grid grid-cols-2 gap-2">
+                  <Select
+                    label={t("Effect")}
+                    value={activeEffectType}
+                    onChange={(e) =>
+                      onUpdateElement(activeEffectElement.id, {
+                        effectType: e.target.value as VisualEffectType,
+                        params: createDefaultEffectParams(
+                          e.target.value as VisualEffectType,
+                        ),
+                      })
+                    }
+                    options={VISUAL_EFFECT_OPTIONS.map((option) => ({
+                      label: t(option.label),
+                      value: option.value,
+                    }))}
+                  />
+                  <Input
+                    label={t("Target ID")}
+                    value={activeEffectElement.targetElementId ?? ""}
+                    onChange={(e) =>
+                      onUpdateElement(activeEffectElement.id, {
+                        targetElementId: e.target.value || null,
+                      })
+                    }
+                  />
+                  <Input
+                    label={t("Start (s)")}
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={activeEffectElement.start.toFixed(1)}
+                    onChange={(e) =>
+                      onUpdateElement(activeEffectElement.id, {
+                        start: parseFloat(e.target.value || "0"),
+                      })
+                    }
+                  />
+                  <Input
+                    label={t("End (s)")}
+                    type="number"
+                    min="0.1"
+                    step="0.1"
+                    value={activeEffectElement.end.toFixed(1)}
+                    onChange={(e) =>
+                      onUpdateElement(activeEffectElement.id, {
+                        end: parseFloat(e.target.value || "0.1"),
+                      })
+                    }
+                  />
+                </div>
+                {activeEffectParamDefinitions.length > 0 ? (
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {activeEffectParamDefinitions.map((definition) => (
+                      <Input
+                        key={definition.key}
+                        label={t(definition.label)}
+                        type="number"
+                        min={String(definition.min)}
+                        max={String(definition.max)}
+                        step={String(definition.step)}
+                        value={String(
+                          getNumericEffectParam(
+                            activeEffectElement.params,
+                            definition.key,
+                            definition.defaultValue,
+                          ),
+                        )}
+                        onChange={(e) =>
+                          updateActiveEffectParam(
+                            definition.key,
+                            e.target.value,
+                          )
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-2 rounded-xl border border-dashed border-slate-800 bg-slate-950/40 px-3 py-2 text-[9px] text-slate-400">
+                    {t("This effect has no configurable properties yet.")}
+                  </div>
+                )}
+              </PropertySection>
             ) : null}
 
             {areSelectedSameType ? (

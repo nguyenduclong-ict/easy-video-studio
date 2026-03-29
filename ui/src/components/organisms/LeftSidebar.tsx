@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Clapperboard,
   FolderPlus,
   Image as ImageIcon,
+  Library,
   Music2,
+  ScrollText,
   Sparkles,
   Video,
-  Wand,
+  Wand2,
 } from "lucide-react";
 import { pyApi } from "../../api";
-import { ConfirmDialog, ModalFrame, SectionHeader, TabButton } from "../atoms";
+import { ConfirmDialog, ModalFrame, TabButton } from "../atoms";
 import {
   LibraryAssetCard,
   LibraryDropzone,
   LibraryFilterTabs,
   ScriptEditorPanel,
 } from "../molecules";
+import type { LeftSidebarTab } from "../../stores/shellUiStore";
 import type { ProjectAsset } from "../../types";
 import { EFFECT_PRESETS, TRANSITION_PRESETS } from "../../utils/editorPresets";
 import { extractFilePaths } from "../../utils/dragFiles";
@@ -26,7 +30,8 @@ import { useProjectSessionStore } from "../../stores/projectSessionStore";
 import { useShellUiStore } from "../../stores/shellUiStore";
 import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
 
-type AssetFilter = "script" | "all" | "image" | "video" | "audio";
+type AssetFilter = "all" | "image" | "video" | "audio";
+type MediaKind = "image" | "video" | "audio";
 
 interface LeftSidebarProps {
   onAddLibraryAssets: (
@@ -44,7 +49,7 @@ interface LeftSidebarProps {
 }
 
 interface PreviewAssetState {
-  kind: "image" | "video" | "audio";
+  kind: MediaKind;
   name: string;
   src: string;
 }
@@ -65,9 +70,19 @@ const AUDIO_EXTS = new Set([".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"]);
 const noopLibraryDragEnd = () => {};
 const noopLibraryDragStart = () => {};
 
-function inferMediaKindFromName(
-  name: string | undefined,
-): Exclude<AssetFilter, "all" | "script"> | null {
+const SIDEBAR_TABS: Array<{
+  id: LeftSidebarTab;
+  icon: typeof Library;
+  label: string;
+}> = [
+  { id: "assets", icon: Clapperboard, label: "Assets" },
+  { id: "script", icon: ScrollText, label: "Script" },
+  { id: "effects", icon: Sparkles, label: "Effects" },
+  { id: "transitions", icon: Wand2, label: "Transitions" },
+  { id: "gallery", icon: Library, label: "Gallery" },
+];
+
+function inferMediaKindFromName(name: string | undefined): MediaKind | null {
   if (!name) {
     return null;
   }
@@ -89,9 +104,7 @@ function inferMediaKindFromName(
   return null;
 }
 
-function inferMediaKindFromFile(
-  file: File,
-): Exclude<AssetFilter, "all" | "script"> | null {
+function inferMediaKindFromFile(file: File): MediaKind | null {
   if (file.type.startsWith("image/")) {
     return "image";
   }
@@ -123,8 +136,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const setProject = useProjectSessionStore((state) => state.setProject);
   const leftSidebarTab = useShellUiStore((state) => state.leftSidebarTab);
   const setLeftSidebarTab = useShellUiStore((state) => state.setLeftSidebarTab);
-  const libraryFilter = useShellUiStore((state) => state.libraryFilter);
-  const setLibraryFilter = useShellUiStore((state) => state.setLibraryFilter);
   const assetsFilter = useShellUiStore((state) => state.assetsFilter);
   const setAssetsFilter = useShellUiStore((state) => state.setAssetsFilter);
   const onLibraryDragStart = useLibraryStore(
@@ -146,7 +157,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     serverUrl: string;
     token: string;
   } | null>(null);
-  const [isLibraryDropActive, setIsLibraryDropActive] = useState(false);
+  const [galleryFilter, setGalleryFilter] = useState<AssetFilter>("all");
+  const [isGalleryDropActive, setIsGalleryDropActive] = useState(false);
   const [isAssetsDropActive, setIsAssetsDropActive] = useState(false);
   const [previewAsset, setPreviewAsset] = useState<PreviewAssetState | null>(
     null,
@@ -186,26 +198,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     };
   }, [assetContextMenu]);
 
-  const visibleLibraryItems = useMemo(() => {
-    if (libraryFilter === "effect") {
-      return EFFECT_PRESETS as unknown as Array<Record<string, unknown>>;
-    }
-    if (libraryFilter === "transition") {
-      return TRANSITION_PRESETS as unknown as Array<Record<string, unknown>>;
-    }
-    return libraryAssets.filter((item) => item.kind === libraryFilter);
-  }, [libraryAssets, libraryFilter]);
-
-  const visibleProjectAssets = useMemo(
-    () =>
-      assetsFilter === "script"
-        ? []
-        : assetsFilter === "all"
-          ? projectAssets
-          : projectAssets.filter((item) => item.kind === assetsFilter),
-    [assetsFilter, projectAssets],
-  );
-
   const usedProjectAssetIds = useMemo(() => {
     const elements = project?.elements ?? [];
     return new Set(
@@ -215,48 +207,53 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     );
   }, [project?.elements]);
 
-  const canImportLibraryFiles =
-    libraryFilter === "image" ||
-    libraryFilter === "video" ||
-    libraryFilter === "audio";
-  const isAssetsMediaView = assetsFilter !== "script";
-  const showLibraryHeader =
-    libraryFilter === "effect" || libraryFilter === "transition";
+  const visibleGalleryAssets = useMemo(
+    () =>
+      galleryFilter === "all"
+        ? libraryAssets
+        : libraryAssets.filter((item) => item.kind === galleryFilter),
+    [galleryFilter, libraryAssets],
+  );
+  const visibleProjectAssets = useMemo(
+    () =>
+      assetsFilter === "all"
+        ? projectAssets
+        : projectAssets.filter((item) => item.kind === assetsFilter),
+    [assetsFilter, projectAssets],
+  );
+  const projectAssetsById = useMemo(
+    () => new Map(projectAssets.map((asset) => [asset.id, asset] as const)),
+    [projectAssets],
+  );
 
-  async function handleDropIntoLibrary(e: React.DragEvent<HTMLDivElement>) {
+  async function handleDropIntoGallery(e: React.DragEvent<HTMLDivElement>) {
     e.preventDefault();
     e.stopPropagation();
-    setIsLibraryDropActive(false);
-    if (!canImportLibraryFiles) {
-      return;
-    }
+    setIsGalleryDropActive(false);
     const paths = extractFilePaths(e);
     if (paths.length > 0) {
-      await onAddLibraryAssets(libraryFilter, paths);
       const inferredKind = inferMediaKindFromName(paths[0]);
-      if (inferredKind && inferredKind !== libraryFilter) {
-        setLibraryFilter(inferredKind);
+      if (!inferredKind) {
+        return;
       }
+      await onAddLibraryAssets(inferredKind, paths);
       return;
     }
     const droppedFiles = Array.from(e.dataTransfer.files ?? []);
     if (droppedFiles.length === 0) {
       return;
     }
-    await onUploadLibraryFiles(libraryFilter, droppedFiles);
     const inferredKind = inferMediaKindFromFile(droppedFiles[0]);
-    if (inferredKind && inferredKind !== libraryFilter) {
-      setLibraryFilter(inferredKind);
+    if (!inferredKind) {
+      return;
     }
+    await onUploadLibraryFiles(inferredKind, droppedFiles);
   }
 
   async function handleDropIntoAssets(e: React.DragEvent<HTMLDivElement>) {
     e.preventDefault();
     e.stopPropagation();
     setIsAssetsDropActive(false);
-    if (!isAssetsMediaView) {
-      return;
-    }
     const paths = extractFilePaths(e);
     if (paths.length > 0) {
       await onAddProjectAssets(paths);
@@ -270,9 +267,6 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }
 
   async function handlePickProjectAssets() {
-    if (!isAssetsMediaView) {
-      return;
-    }
     const filePickerWindow = window as Window & {
       showOpenFilePicker?: (
         options?: unknown,
@@ -290,20 +284,13 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
             {
               description: t("Media"),
               accept: {
-                ...(assetsFilter === "all"
-                  ? {
-                      "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif"],
-                      "video/*": [".mp4", ".mov", ".mkv", ".webm"],
-                      "audio/*": [".mp3", ".wav", ".m4a", ".aac", ".ogg"],
-                    }
-                  : {}),
-                ...(assetsFilter === "image"
+                ...(assetsFilter === "all" || assetsFilter === "image"
                   ? { "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif"] }
                   : {}),
-                ...(assetsFilter === "video"
+                ...(assetsFilter === "all" || assetsFilter === "video"
                   ? { "video/*": [".mp4", ".mov", ".mkv", ".webm"] }
                   : {}),
-                ...(assetsFilter === "audio"
+                ...(assetsFilter === "all" || assetsFilter === "audio"
                   ? { "audio/*": [".mp3", ".wav", ".m4a", ".aac", ".ogg"] }
                   : {}),
               },
@@ -335,19 +322,30 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     await onAddProjectAssets(result.paths);
   }
 
+  async function handlePickLibraryAssets() {
+    const result = await pyApi.pickLibraryFiles(galleryFilter);
+    if (!result.success || !result.paths?.length) {
+      if (result.error && result.error !== "Cancelled") {
+        alert(result.error);
+      }
+      return;
+    }
+    await onAddLibraryAssets(
+      galleryFilter === "all"
+        ? (inferMediaKindFromName(result.paths[0]) ?? "image")
+        : galleryFilter,
+      result.paths,
+    );
+  }
+
   async function handleAddProjectAssetToLibrary(asset: ProjectAsset) {
     await onAddLibraryAssets(asset.kind, [asset.path]);
-    setLibraryFilter(asset.kind);
-    setLeftSidebarTab("library");
+    setLeftSidebarTab("gallery");
     setAssetContextMenu(null);
   }
 
   const openPreview = useCallback(
-    (
-      kind: "image" | "video" | "audio",
-      name: string,
-      path: string | undefined,
-    ) => {
+    (kind: MediaKind, name: string, path: string | undefined) => {
       const src = toMediaSrc(path, mediaServerInfo);
       if (!src) {
         alert(t("Could not preview this asset."));
@@ -391,48 +389,66 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     [clearTimelineSelection, setSelectedAsset],
   );
 
-  const libraryGrid = useMemo(
-    () => (
+  const renderAssetGrid = useCallback(
+    (items: Array<Record<string, unknown>>, source: "library" | "project") => (
       <div className="grid gap-2 content-start" style={gridContainerStyle}>
-        {visibleLibraryItems.map((item) => {
+        {items.map((item) => {
+          const assetId = String(item.id ?? item.assetId ?? "");
+          const kind = item.kind as MediaKind;
           const previewPath =
             typeof item.path === "string" ? item.path : undefined;
           const previewSrc =
-            libraryFilter === "image" && previewPath
+            kind === "image" && previewPath
               ? toMediaSrc(previewPath, mediaServerInfo)
               : undefined;
-          const canPreview =
-            (libraryFilter === "image" ||
-              libraryFilter === "video" ||
-              libraryFilter === "audio") &&
-            Boolean(previewPath);
+          const isSelected =
+            selectedAsset?.source === source &&
+            selectedAsset.assetId === assetId;
+
           return (
             <LibraryAssetCard
-              key={String(item.id)}
+              key={assetId}
               item={item}
-              kind={libraryFilter}
-              isSelected={
-                selectedAsset?.source === "library" &&
-                selectedAsset.assetId === String(item.id)
-              }
+              kind={kind}
+              isSelected={isSelected}
               previewSrc={previewSrc}
-              onClick={() => selectAsset("library", String(item.id))}
+              onClick={() => selectAsset(source, assetId)}
               onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
               onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
               onPreview={
-                canPreview
+                previewPath
                   ? () =>
                       openPreview(
-                        libraryFilter,
-                        String(item.name ?? "asset"),
+                        kind,
+                        String(item.name ?? item.assetId ?? "asset"),
                         previewPath,
                       )
                   : undefined
               }
               onRemove={
-                canImportLibraryFiles && typeof item.id === "string"
-                  ? libraryRemoveHandlers.get(item.id)
+                source === "library"
+                  ? libraryRemoveHandlers.get(assetId)
+                  : projectRemoveHandlers.get(assetId)
+              }
+              onContextMenu={
+                source === "project"
+                  ? (e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const asset = projectAssetsById.get(assetId);
+                      if (!asset) {
+                        return;
+                      }
+                      setAssetContextMenu({
+                        asset,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                    }
                   : undefined
+              }
+              isUsedInTimeline={
+                source === "project" ? usedProjectAssetIds.has(assetId) : false
               }
             />
           );
@@ -440,75 +456,16 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
       </div>
     ),
     [
-      canImportLibraryFiles,
-      libraryFilter,
       libraryRemoveHandlers,
       mediaServerInfo,
       onLibraryDragEnd,
       onLibraryDragStart,
       openPreview,
-      selectAsset,
-      selectedAsset,
-      visibleLibraryItems,
-    ],
-  );
-
-  const projectGrid = useMemo(
-    () => (
-      <div className="grid gap-2 content-start" style={gridContainerStyle}>
-        {visibleProjectAssets.map((asset) => {
-          const item = {
-            assetId: asset.id,
-            id: asset.id,
-            kind: asset.kind,
-            name: asset.name,
-            path: asset.path,
-            duration: asset.duration,
-          };
-          const previewSrc =
-            asset.kind === "image"
-              ? toMediaSrc(asset.path, mediaServerInfo)
-              : undefined;
-          return (
-            <LibraryAssetCard
-              key={asset.id}
-              item={item}
-              kind={asset.kind}
-              isSelected={
-                selectedAsset?.source === "project" &&
-                selectedAsset.assetId === asset.id
-              }
-              previewSrc={previewSrc}
-              onClick={() => selectAsset("project", asset.id)}
-              onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
-              onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
-              onPreview={() => openPreview(asset.kind, asset.name, asset.path)}
-              onRemove={projectRemoveHandlers.get(asset.id)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setAssetContextMenu({
-                  asset,
-                  x: e.clientX,
-                  y: e.clientY,
-                });
-              }}
-              isUsedInTimeline={usedProjectAssetIds.has(asset.id)}
-            />
-          );
-        })}
-      </div>
-    ),
-    [
-      mediaServerInfo,
-      onLibraryDragEnd,
-      onLibraryDragStart,
-      openPreview,
+      projectAssetsById,
       projectRemoveHandlers,
       selectAsset,
       selectedAsset,
       usedProjectAssetIds,
-      visibleProjectAssets,
     ],
   );
 
@@ -519,93 +476,77 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
         ? Video
         : ImageIcon;
 
-  return (
-    <div className="h-full w-full border-r border-slate-800 flex flex-col bg-slate-900/40 z-30 shadow-2xl">
-      <div className="flex bg-slate-900/80 p-1 border-b border-slate-800 shrink-0">
-        {(["library", "assets"] as const).map((tab) => (
-          <TabButton
-            key={tab}
-            active={leftSidebarTab === tab}
-            onClick={() => setLeftSidebarTab(tab)}
-            className={`flex-1 py-1 rounded border ${
-              leftSidebarTab === tab
-                ? "bg-slate-800 text-pink-500 shadow-sm border-white/5"
-                : "border-transparent"
-            }`}
-          >
-            {tab === "library" ? t("Library") : t("Assets")}
-          </TabButton>
-        ))}
-      </div>
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <div
-          className={
-            leftSidebarTab === "library"
-              ? "flex-1 flex overflow-hidden"
-              : "hidden"
-          }
-        >
+  const galleryGrid = useMemo(() => {
+    if (leftSidebarTab !== "gallery") {
+      return null;
+    }
+    return renderAssetGrid(
+      visibleGalleryAssets as unknown as Array<Record<string, unknown>>,
+      "library",
+    );
+  }, [leftSidebarTab, renderAssetGrid, visibleGalleryAssets]);
+  const assetsGrid = useMemo(() => {
+    if (leftSidebarTab !== "assets") {
+      return null;
+    }
+    return renderAssetGrid(
+      visibleProjectAssets.map((asset) => ({
+        assetId: asset.id,
+        id: asset.id,
+        kind: asset.kind,
+        name: asset.name,
+        path: asset.path,
+        duration: asset.duration,
+      })),
+      "project",
+    );
+  }, [leftSidebarTab, renderAssetGrid, visibleProjectAssets]);
+  let activeTabContent: React.ReactNode = null;
+  switch (leftSidebarTab) {
+    case "gallery":
+      activeTabContent = (
+        <div className="h-full flex overflow-hidden">
           <LibraryFilterTabs
-            value={libraryFilter}
-            onChange={(value) =>
-              setLibraryFilter(value as typeof libraryFilter)
-            }
+            value={galleryFilter}
+            onChange={(value) => setGalleryFilter(value as AssetFilter)}
+            tabs={["all", "image", "video", "audio"]}
             compact
           />
           <div
-            className="scrollbar flex-1 overflow-y-auto p-2 flex flex-col gap-2"
+            className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3"
             onDragOver={(e) => {
-              if (!canImportLibraryFiles) {
-                return;
-              }
               e.preventDefault();
-              setIsLibraryDropActive(true);
+              setIsGalleryDropActive(true);
             }}
             onDragLeave={(e) => {
               if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
                 return;
               }
-              setIsLibraryDropActive(false);
+              setIsGalleryDropActive(false);
             }}
-            onDrop={handleDropIntoLibrary}
+            onDrop={handleDropIntoGallery}
           >
-            {showLibraryHeader ? (
-              <SectionHeader
-                icon={libraryFilter === "effect" ? Sparkles : Wand}
-                title={
-                  libraryFilter === "effect" ? t("Effects") : t("Transitions")
-                }
-              />
-            ) : null}
-            {canImportLibraryFiles ? (
-              <LibraryDropzone
-                active={isLibraryDropActive}
-                onClick={() => void onAddLibraryAssets(libraryFilter)}
-              />
-            ) : null}
-            {libraryGrid}
+            <LibraryDropzone
+              active={isGalleryDropActive}
+              onClick={() => void handlePickLibraryAssets()}
+            />
+            {galleryGrid}
           </div>
         </div>
-
-        <div
-          className={
-            leftSidebarTab === "assets"
-              ? "flex-1 flex overflow-hidden"
-              : "hidden"
-          }
-        >
+      );
+      break;
+    case "assets":
+      activeTabContent = (
+        <div className="h-full flex overflow-hidden">
           <LibraryFilterTabs
             value={assetsFilter}
             onChange={(value) => setAssetsFilter(value as AssetFilter)}
-            tabs={["script", "all", "image", "video", "audio"]}
+            tabs={["all", "image", "video", "audio"]}
             compact
           />
           <div
-            className="scrollbar flex-1 overflow-y-auto p-2 flex flex-col gap-2"
+            className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3"
             onDragOver={(e) => {
-              if (!isAssetsMediaView) {
-                return;
-              }
               e.preventDefault();
               setIsAssetsDropActive(true);
             }}
@@ -617,25 +558,111 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
             }}
             onDrop={handleDropIntoAssets}
           >
-            {assetsFilter === "script" ? (
-              <ScriptEditorPanel
-                script={project?.script ?? ""}
-                onChange={(script) =>
-                  setProject?.((prev) => (prev ? { ...prev, script } : null))
-                }
-              />
-            ) : (
-              <>
-                <LibraryDropzone
-                  active={isAssetsDropActive}
-                  onClick={() => void handlePickProjectAssets()}
-                />
-                {projectGrid}
-              </>
-            )}
+            <LibraryDropzone
+              active={isAssetsDropActive}
+              onClick={() => void handlePickProjectAssets()}
+            />
+            {assetsGrid}
           </div>
         </div>
+      );
+      break;
+    case "effects":
+      activeTabContent = (
+        <div className="h-full flex flex-col">
+          <div className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+            <div
+              className="grid gap-2 content-start"
+              style={gridContainerStyle}
+            >
+              {EFFECT_PRESETS.filter((item) => item.effectType !== "none").map(
+                (item) => (
+                  <LibraryAssetCard
+                    key={item.id}
+                    item={item as unknown as Record<string, unknown>}
+                    kind="effect"
+                    onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
+                    onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
+                  />
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+      );
+      break;
+    case "transitions":
+      activeTabContent = (
+        <div className="h-full flex flex-col">
+          <div className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+            <div
+              className="grid gap-2 content-start"
+              style={gridContainerStyle}
+            >
+              {TRANSITION_PRESETS.map((item) => (
+                <LibraryAssetCard
+                  key={item.id}
+                  item={item as unknown as Record<string, unknown>}
+                  kind="transition"
+                  onDragStart={onLibraryDragStart ?? noopLibraryDragStart}
+                  onDragEnd={onLibraryDragEnd ?? noopLibraryDragEnd}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+      break;
+    case "script":
+      activeTabContent = (
+        <div className="h-full flex flex-col">
+          <div className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+            <ScriptEditorPanel
+              script={project?.script ?? ""}
+              onChange={(script) =>
+                setProject?.((prev) => (prev ? { ...prev, script } : null))
+              }
+            />
+          </div>
+        </div>
+      );
+      break;
+    default:
+      break;
+  }
+
+  return (
+    <div className="h-full w-full border-r border-slate-800 flex flex-col bg-slate-900/40 z-30 shadow-2xl">
+      <div className="flex gap-1 bg-slate-900/80 px-1.5 py-0.5 border-b border-slate-800 shrink-0">
+        {SIDEBAR_TABS.map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <TabButton
+              key={tab.id}
+              active={leftSidebarTab === tab.id}
+              onClick={() => setLeftSidebarTab(tab.id)}
+              title={t(tab.label)}
+              aria-label={t(tab.label)}
+              className={`min-h-[36px] min-w-[36px] shrink-0 px-0 py-0 ${
+                leftSidebarTab === tab.id
+                  ? "border-transparent text-pink-500 bg-pink-500/10 rounded-lg"
+                  : "border-transparent text-slate-500 hover:text-slate-200"
+              }`}
+            >
+              <div className="flex h-full w-full flex-col items-center justify-center gap-0 px-1">
+                <div className="flex h-4 w-4 mb-1 items-center justify-center">
+                  <Icon size={16} />
+                </div>
+                <span className="text-[8px] font-medium leading-none tracking-tight text-center">
+                  {t(tab.label)}
+                </span>
+              </div>
+            </TabButton>
+          );
+        })}
       </div>
+
+      <div className="flex-1 overflow-hidden">{activeTabContent}</div>
 
       <ModalFrame
         isOpen={Boolean(previewAsset)}
@@ -699,7 +726,7 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
             }
           >
             <FolderPlus size={14} className="text-pink-400" />
-            <span>{t("Add to library")}</span>
+            <span>{t("Add to gallery")}</span>
           </button>
         </div>
       ) : null}

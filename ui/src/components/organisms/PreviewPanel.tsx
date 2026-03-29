@@ -4,6 +4,11 @@ import { pyApi } from "../../api";
 import { ratioStyles } from "../../constants";
 import type { ElementStyle, ProjectElement } from "../../types";
 import { debugLog, debugWarn } from "../../utils/debug";
+import {
+  composePreviewEffectStyle,
+  getActiveEffectElementsAtTime,
+  getEffectElementsForTarget,
+} from "../../utils/effects";
 import { toMediaSrc } from "../../utils/media";
 import { getElementAssetPath } from "../../utils/projectAssets";
 import {
@@ -76,27 +81,6 @@ function getCaptionVisibleWordCount(
     1,
     Math.min(words.length, Math.ceil(progress * words.length)),
   );
-}
-
-function getEffectStyle(effect: string | undefined) {
-  switch (effect) {
-    case "blackwhite":
-      return { filter: "grayscale(1)" };
-    case "invert":
-      return { filter: "invert(1)" };
-    case "gamma":
-      return { filter: "contrast(1.15) saturate(1.15)" };
-    case "painting":
-      return { filter: "saturate(1.3) contrast(1.08)" };
-    case "noise":
-      return { filter: "contrast(1.1) brightness(1.05)" };
-    case "mirror_x":
-      return { transform: "scaleX(-1)" };
-    case "mirror_y":
-      return { transform: "scaleY(-1)" };
-    default:
-      return {};
-  }
 }
 
 function getTransitionOpacity(
@@ -382,8 +366,17 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
           : 1,
       )
     : 1;
+  const activeVisualEffects = activeVisual
+    ? getActiveEffectElementsAtTime(
+        getEffectElementsForTarget(elements, activeVisual.id),
+        previewTime,
+      )
+    : [];
   const visualStyle = {
-    ...getEffectStyle(activeVisual?.fx),
+    ...composePreviewEffectStyle(
+      activeVisualEffects,
+      activeVisual ? previewTime - activeVisual.start : 0,
+    ),
     opacity: transitionOpacity,
   };
   const activeVideoMedia =
@@ -429,7 +422,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
       <div className="mx-auto flex h-full w-full flex-1 flex-col">
         <div
           ref={previewContainerRef}
-          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900/10 p-0"
+          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-800 p-0"
         >
           <div
             ref={previewStageRef}

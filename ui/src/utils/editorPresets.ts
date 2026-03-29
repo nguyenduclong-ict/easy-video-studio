@@ -43,6 +43,8 @@ export const EFFECT_PRESETS: EffectPreset[] = [
     name: "Painting",
   },
   { id: "fx-noise", kind: "effect", effectType: "noise", name: "Noise" },
+  { id: "fx-shake", kind: "effect", effectType: "shake", name: "Shake" },
+  { id: "fx-float", kind: "effect", effectType: "float", name: "Float" },
 ];
 
 export const TRANSITION_PRESETS: TransitionPreset[] = [

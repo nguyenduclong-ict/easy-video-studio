@@ -44,7 +44,7 @@ import { useTimelineEditorStore } from "./stores/timelineEditorStore";
 
 const App = () => {
   const { locale, setLocale, t } = useI18n();
-  const MIN_SIDEBAR_WIDTH = 320;
+  const MIN_SIDEBAR_WIDTH = 340;
   const MIN_PREVIEW_WIDTH = 420;
   const MIN_INSPECTOR_WIDTH = 260;
   const selectedIds = useTimelineEditorStore((state) => state.selectedIds);

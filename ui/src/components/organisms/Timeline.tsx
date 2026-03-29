@@ -1,17 +1,21 @@
-import { memo, useMemo, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type RefObject } from "react";
+import { pyApi } from "../../api";
 import {
   TimelineClip,
   TimelineSidebarRows,
   TimelineToolbar,
   TimelineViewportChrome,
 } from "../molecules";
-import type { ProjectElement, TimelineTrack } from "../../types";
+import type { ProjectElement, TimelineTrack, TrackKind } from "../../types";
 import { PIXELS_PER_SECOND } from "../../constants";
 import type { SnapGuideState } from "../../hooks/aiStudio/appShared";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { useProjectSessionStore } from "../../stores/projectSessionStore";
 import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
 import { useTimelineViewportStore } from "../../stores/timelineViewportStore";
+import { isVisualEffectElement } from "../../utils/effects";
+import { toMediaSrc } from "../../utils/media";
+import { getElementAssetPath } from "../../utils/projectAssets";
 import "./Timeline.css";
 
 interface SelectionBox {
@@ -29,12 +33,14 @@ interface DragPreview {
 }
 
 interface TrackRowProps {
-  activeInteraction: string | null;
   dragPreview: DragPreview | null;
   enabled: boolean;
   isMovingDraft: boolean;
   items: ProjectElement[];
   movingDraftIds: Set<string>;
+  thumbnailSrcById: Map<string, string>;
+  visualsWithEffects: Set<string>;
+  rowHeight: number;
   onClipDragOver: (e: React.DragEvent, element: ProjectElement) => void;
   onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
   onInteractionStart: (e: React.MouseEvent, id: string, type: string) => void;
@@ -45,6 +51,22 @@ interface TrackRowProps {
   selectedIdSet: Set<string>;
   trackId: string;
   timelineBodyWidth: number;
+}
+
+const TRACK_ROW_HEIGHTS = {
+  visual: 84,
+  audio: 30,
+  caption: 30,
+  effect: 30,
+  empty: 30,
+};
+
+function getTrackRowHeight(kind: TrackKind) {
+  if (kind === "visual") return TRACK_ROW_HEIGHTS.visual;
+  if (kind === "audio") return TRACK_ROW_HEIGHTS.audio;
+  if (kind === "caption") return TRACK_ROW_HEIGHTS.caption;
+  if (kind === "effect") return TRACK_ROW_HEIGHTS.effect;
+  return TRACK_ROW_HEIGHTS.empty;
 }
 
 interface TimelineProps {
@@ -73,16 +95,34 @@ function getTimelineClipMetrics(item: ProjectElement) {
   return { renderLeft: item.start, renderWidth: visibleDuration };
 }
 
+function formatClipDurationTimecode(seconds: number) {
+  const safeSeconds = Math.max(0, seconds);
+  const fps = 30;
+  const totalFrames = Math.round(safeSeconds * fps);
+  const frame = totalFrames % fps;
+  const totalWholeSeconds = Math.floor(totalFrames / fps);
+  const sec = totalWholeSeconds % 60;
+  const min = Math.floor(totalWholeSeconds / 60) % 60;
+  const hour = Math.floor(totalWholeSeconds / 3600);
+  return `${hour.toString().padStart(2, "0")}:${min
+    .toString()
+    .padStart(2, "0")}:${sec.toString().padStart(2, "0")}:${frame
+    .toString()
+    .padStart(2, "0")}`;
+}
+
 const EMPTY_TRACK_ITEMS: ProjectElement[] = [];
 
 const TrackRow = memo(
   ({
-    activeInteraction,
     dragPreview,
     enabled,
     isMovingDraft,
     items,
     movingDraftIds,
+    thumbnailSrcById,
+    visualsWithEffects,
+    rowHeight,
     onClipDragOver,
     onClipDrop,
     onInteractionStart,
@@ -96,12 +136,13 @@ const TrackRow = memo(
   }: TrackRowProps) => {
     return (
       <div
-        className="border-b border-slate-800/40 min-h-[36px] group/track relative text-white"
+        className="border-b border-slate-800/40 group/track relative text-white"
         data-track-id={trackId}
+        style={{ minHeight: `${rowHeight}px` }}
         onContextMenu={(e) => onTrackContextMenu(e, trackId)}
       >
         <div
-          className={`relative h-9 flex items-center transition-colors ${
+          className={`relative transition-colors ${
             dragPreview
               ? dragPreview.valid
                 ? "bg-emerald-500/10"
@@ -113,14 +154,17 @@ const TrackRow = memo(
           data-timeline-area="true"
           data-track-row="true"
           data-track-id={trackId}
-          style={{ minWidth: `${timelineBodyWidth}px` }}
+          style={{
+            minWidth: `${timelineBodyWidth}px`,
+            height: `${rowHeight}px`,
+          }}
           onDragOver={(e) => onTrackDragOver(e, trackId)}
           onDragLeave={(e) => onTrackDragLeave(e, trackId)}
           onDrop={(e) => onTrackDrop(e, trackId)}
         >
           {dragPreview ? (
             <div
-              className={`absolute top-1 bottom-1 rounded-lg border-2 border-dashed pointer-events-none ${
+              className={`absolute top-0.5 bottom-0.5 rounded-md border-2 border-dashed pointer-events-none ${
                 dragPreview.valid
                   ? "border-emerald-400 bg-emerald-400/10"
                   : "border-red-400 bg-red-400/10"
@@ -143,31 +187,47 @@ const TrackRow = memo(
             const clipMetrics = getTimelineClipMetrics(item);
             const renderLeftPx = clipMetrics.renderLeft * PIXELS_PER_SECOND;
             const renderWidthPx = clipMetrics.renderWidth * PIXELS_PER_SECOND;
+            const clipHeightPx =
+              item.type === "image" || item.type === "video"
+                ? Math.max(rowHeight - 6, 40)
+                : Math.max(rowHeight - 6, 24);
+            const clipTopPx = Math.max((rowHeight - clipHeightPx) / 2, 1);
             const clipToneClass =
               item.type === "audio"
-                ? "bg-blue-600/50 text-blue-50"
+                ? "bg-blue-600/60 text-blue-50"
                 : item.type === "image"
-                  ? "bg-purple-600/50 text-purple-50"
+                  ? "bg-teal-900/90 text-teal-50"
                   : item.type === "video"
-                    ? "bg-cyan-600/50 text-cyan-50"
+                    ? "bg-teal-800/90 text-teal-50"
                     : item.type === "caption"
-                      ? "bg-yellow-600/50 text-yellow-50"
-                      : "bg-green-600/50 text-green-50";
+                      ? "bg-amber-600/55 text-yellow-50"
+                      : item.type === "effect"
+                        ? "bg-violet-500/45 text-violet-50"
+                        : "bg-green-600/50 text-green-50";
 
             return (
               <TimelineClip
                 key={item.id}
                 id={item.id}
-                name={item.name}
-                text={item.text}
+                label={
+                  item.type === "caption"
+                    ? item.text || item.name
+                    : item.name || item.text
+                }
+                type={item.type}
+                durationLabel={formatClipDurationTimecode(
+                  clipMetrics.renderWidth,
+                )}
                 leftPx={renderLeftPx}
                 widthPx={renderWidthPx}
+                topPx={clipTopPx}
+                heightPx={clipHeightPx}
                 clipToneClass={clipToneClass}
+                thumbnailSrc={thumbnailSrcById.get(item.id)}
                 isSelected={isSelected}
                 isDraggingGhost={isDraggingGhost}
                 isMuted={isMuted}
-                activeInteraction={activeInteraction}
-                hasEffect={Boolean(item.fx && item.fx !== "none")}
+                hasEffect={visualsWithEffects.has(item.id)}
                 hasTransitionStart={Boolean(item.transitionStart)}
                 hasTransitionEnd={Boolean(item.transitionEnd)}
                 onMoveStart={(e) => onInteractionStart(e, item.id, "move")}
@@ -191,7 +251,6 @@ const TrackRow = memo(
 TrackRow.displayName = "TrackRow";
 
 interface TimelineBodyProps {
-  activeInteraction: string | null;
   dragPreview: DragPreview | null;
   isMovingDraft: boolean;
   movingDraftIds: Set<string>;
@@ -212,11 +271,12 @@ interface TimelineBodyProps {
   trackStackHeight: number;
   tracksContainerRef: RefObject<HTMLDivElement | null>;
   trackItemsById: Map<string, ProjectElement[]>;
+  thumbnailSrcById: Map<string, string>;
+  visualsWithEffects: Set<string>;
 }
 
 const TimelineBody = memo(
   ({
-    activeInteraction,
     dragPreview,
     isMovingDraft,
     movingDraftIds,
@@ -237,6 +297,8 @@ const TimelineBody = memo(
     trackStackHeight,
     tracksContainerRef,
     trackItemsById,
+    thumbnailSrcById,
+    visualsWithEffects,
   }: TimelineBodyProps) => {
     const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
       const target = e.currentTarget;
@@ -293,12 +355,13 @@ const TimelineBody = memo(
                 trackId={track.id}
                 enabled={track.enabled !== false}
                 items={items}
-                activeInteraction={activeInteraction}
+                rowHeight={getTrackRowHeight(track.kind)}
                 dragPreview={
                   dragPreview?.trackId === track.id ? dragPreview : null
                 }
                 isMovingDraft={isMovingDraft}
                 movingDraftIds={movingDraftIds}
+                thumbnailSrcById={thumbnailSrcById}
                 onClipDragOver={onClipDragOver}
                 onClipDrop={onClipDrop}
                 onInteractionStart={onInteractionStart}
@@ -308,6 +371,7 @@ const TimelineBody = memo(
                 onTrackDrop={onTrackDrop}
                 selectedIdSet={selectedIdSet}
                 timelineBodyWidth={timelineBodyWidth}
+                visualsWithEffects={visualsWithEffects}
               />
             );
           })}
@@ -355,10 +419,30 @@ const Timeline: React.FC<TimelineProps> = ({
   const activeInteraction = useTimelineEditorStore(
     (state) => state.activeInteraction,
   );
+  const [mediaServerInfo, setMediaServerInfo] = useState<{
+    serverUrl: string;
+    token: string;
+  } | null>(null);
   const projectElements = useMemo(
     () => project?.elements ?? [],
     [project?.elements],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const result = await pyApi.getMediaServerInfo();
+      if (!cancelled && result.success && result.serverUrl && result.token) {
+        setMediaServerInfo({
+          serverUrl: result.serverUrl,
+          token: result.token,
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const selectedElements = projectElements.filter((element) =>
     selectedIds.includes(element.id),
   );
@@ -379,7 +463,13 @@ const Timeline: React.FC<TimelineProps> = ({
   const tickWidth = 5 * PIXELS_PER_SECOND;
   const timelineBodyWidth = Math.max(tickWidth, timelineContentWidth);
   const tickCount = Math.max(1, Math.ceil(timelineBodyWidth / tickWidth));
-  const trackStackHeight = Math.max(timelineTracks.length * 36, 36);
+  const trackStackHeight = Math.max(
+    timelineTracks.reduce(
+      (total, track) => total + getTrackRowHeight(track.kind),
+      0,
+    ),
+    36,
+  );
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const displayElements = useMemo(() => {
     if (!project) {
@@ -411,9 +501,35 @@ const Timeline: React.FC<TimelineProps> = ({
     }
     return grouped;
   }, [displayElements, timelineTracks]);
+  const visualsWithEffects = useMemo(() => {
+    const next = new Set<string>();
+    for (const element of displayElements) {
+      if (
+        isVisualEffectElement(element) &&
+        typeof element.targetElementId === "string"
+      ) {
+        next.add(element.targetElementId);
+      }
+    }
+    return next;
+  }, [displayElements]);
+  const thumbnailSrcById = useMemo(() => {
+    const next = new Map<string, string>();
+    for (const element of displayElements) {
+      if (element.type !== "image" && element.type !== "video") {
+        continue;
+      }
+      const assetPath = getElementAssetPath(project, element);
+      const mediaSrc = toMediaSrc(assetPath, mediaServerInfo);
+      if (mediaSrc) {
+        next.set(element.id, mediaSrc);
+      }
+    }
+    return next;
+  }, [displayElements, mediaServerInfo, project]);
 
   return (
-    <div className="relative h-64 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
+    <div className="relative h-80 border-t border-slate-800 bg-slate-900 flex flex-col overflow-hidden shadow-2xl z-40 text-white shrink-0">
       <TimelineToolbar
         canRedo={canRedo}
         hasSelection={selectedIds.length > 0}
@@ -430,6 +546,7 @@ const Timeline: React.FC<TimelineProps> = ({
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <TimelineSidebarRows
           timelineTracks={timelineTracks}
+          getTrackRowHeight={getTrackRowHeight}
           onToggleTrackEnabled={onToggleTrackEnabled}
         />
         <div className="relative flex-1 min-w-0 flex flex-col">
@@ -442,7 +559,6 @@ const Timeline: React.FC<TimelineProps> = ({
             trackStackHeight={trackStackHeight}
           />
           <TimelineBody
-            activeInteraction={activeInteraction}
             dragPreview={dragPreview}
             isMovingDraft={Boolean(isMovingDraft)}
             movingDraftIds={movingDraftIds}
@@ -463,6 +579,8 @@ const Timeline: React.FC<TimelineProps> = ({
             trackItemsById={displayElementsByTrackId}
             trackStackHeight={trackStackHeight}
             tracksContainerRef={tracksContainerRef}
+            thumbnailSrcById={thumbnailSrcById}
+            visualsWithEffects={visualsWithEffects}
           />
         </div>
       </div>

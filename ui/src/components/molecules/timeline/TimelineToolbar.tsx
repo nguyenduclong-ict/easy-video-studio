@@ -1,13 +1,35 @@
-import {
-  ChevronsLeft,
-  ChevronsRight,
-  Redo2,
-  Scissors,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+import { Redo2, Trash2, Undo2 } from "lucide-react";
 import { IconButton } from "../../atoms";
 import { useI18n } from "../../../i18n";
+
+const iconStrokeProps = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2.0,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+};
+
+const SplitToolbarIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M5 4H9V20H5" {...iconStrokeProps} />
+    <path d="M19 4H15V20H19" {...iconStrokeProps} />
+  </svg>
+);
+
+const TrimLeftToolbarIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M5 4H9V20H5" {...iconStrokeProps} />
+    <path d="M19 4H15V20H19" {...iconStrokeProps} strokeOpacity={0.25} />
+  </svg>
+);
+
+const TrimRightToolbarIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M5 4H9V20H5" {...iconStrokeProps} strokeOpacity={0.25} />
+    <path d="M19 4H15V20H19" {...iconStrokeProps} />
+  </svg>
+);
 
 interface TimelineToolbarProps {
   canRedo: boolean;
@@ -53,25 +75,25 @@ const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
           onClick={onRedo}
           disabled={!canRedo}
         />
+        {canSplitSelected ? (
+          <IconButton
+            icon={SplitToolbarIcon}
+            title={t("Split clip")}
+            onClick={onSplitSelected}
+          />
+        ) : null}
         <IconButton
-          icon={ChevronsLeft}
+          icon={TrimLeftToolbarIcon}
           title={t("Trim left")}
           onClick={onTrimLeft}
           disabled={!canTrimSelected}
         />
         <IconButton
-          icon={ChevronsRight}
+          icon={TrimRightToolbarIcon}
           title={t("Trim right")}
           onClick={onTrimRight}
           disabled={!canTrimSelected}
         />
-        {canSplitSelected ? (
-          <IconButton
-            icon={Scissors}
-            title={t("Split clip")}
-            onClick={onSplitSelected}
-          />
-        ) : null}
         {hasSelection ? (
           <IconButton
             icon={Trash2}

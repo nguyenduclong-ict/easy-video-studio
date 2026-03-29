@@ -3,6 +3,23 @@ import { Button, ModalFrame } from "../atoms";
 import { useI18n } from "../../i18n";
 import { useProjectSessionStore } from "../../stores/projectSessionStore";
 
+function formatRenderDuration(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "0s";
+  }
+  if (seconds < 10) {
+    return `${seconds.toFixed(1)}s`;
+  }
+
+  const roundedSeconds = Math.round(seconds);
+  const minutes = Math.floor(roundedSeconds / 60);
+  const remainingSeconds = roundedSeconds % 60;
+  if (minutes <= 0) {
+    return `${remainingSeconds}s`;
+  }
+  return `${minutes}m ${remainingSeconds}s`;
+}
+
 export default function ExportVideoResultDialog() {
   const { t } = useI18n();
   const exportResult = useProjectSessionStore((state) => state.exportResult);
@@ -15,6 +32,10 @@ export default function ExportVideoResultDialog() {
 
   const isOpen = exportResult?.isOpen ?? false;
   const isSuccess = exportResult?.tone === "success";
+  const renderDurationLabel =
+    typeof exportResult?.renderDurationSeconds === "number"
+      ? formatRenderDuration(exportResult.renderDurationSeconds)
+      : null;
 
   return (
     <ModalFrame
@@ -54,6 +75,16 @@ export default function ExportVideoResultDialog() {
               {t("Export path")}
             </div>
             <div className="break-all text-slate-200">{exportResult.path}</div>
+          </div>
+        ) : null}
+        {isSuccess && renderDurationLabel ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-4 py-3 text-xs text-slate-400">
+            <div className="mb-1 font-semibold uppercase tracking-[0.12em] text-slate-500">
+              {t("Render time")}
+            </div>
+            <div className="text-sm font-medium text-slate-100">
+              {renderDurationLabel}
+            </div>
           </div>
         ) : null}
       </div>

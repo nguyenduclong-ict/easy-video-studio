@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef } from "react";
 import {
+  Clapperboard,
   Image as ImageIcon,
   Layers,
   MessageSquare,
@@ -14,6 +15,7 @@ import TrackHeader from "./TrackHeader";
 interface TimelineSidebarRowsProps {
   timelineTracks: TimelineTrack[];
   onToggleTrackEnabled: (trackId: string) => void;
+  getTrackRowHeight: (kind: TrackKind) => number;
 }
 
 function trackMeta(kind: TrackKind, t: (key: string) => string) {
@@ -34,6 +36,13 @@ function trackMeta(kind: TrackKind, t: (key: string) => string) {
       Icon: MessageSquare,
     };
   }
+  if (kind === "effect") {
+    return {
+      title: t("Effect"),
+      colorClass: "bg-emerald-600",
+      Icon: Clapperboard,
+    };
+  }
   return {
     title: t("Empty Track"),
     colorClass: "bg-slate-700",
@@ -42,7 +51,11 @@ function trackMeta(kind: TrackKind, t: (key: string) => string) {
 }
 
 const TimelineSidebarRows = memo(
-  ({ timelineTracks, onToggleTrackEnabled }: TimelineSidebarRowsProps) => {
+  ({
+    timelineTracks,
+    onToggleTrackEnabled,
+    getTrackRowHeight,
+  }: TimelineSidebarRowsProps) => {
     const { t } = useI18n();
     const rowsRef = useRef<HTMLDivElement | null>(null);
 
@@ -75,17 +88,20 @@ const TimelineSidebarRows = memo(
           >
             {timelineTracks.map((track) => {
               const meta = trackMeta(track.kind, t);
+              const rowHeight = getTrackRowHeight(track.kind);
 
               return (
                 <div
                   key={track.id}
-                  className="border-b border-slate-800/40 min-h-[36px] text-white"
+                  className="border-b border-slate-800/40 text-white"
+                  style={{ minHeight: `${rowHeight}px` }}
                 >
                   <TrackHeader
                     title={meta.title}
                     colorClass={meta.colorClass}
                     Icon={meta.Icon}
                     enabled={track.enabled !== false}
+                    heightPx={rowHeight}
                     onToggleEnabled={() => onToggleTrackEnabled(track.id)}
                   />
                 </div>

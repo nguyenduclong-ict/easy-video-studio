@@ -175,6 +175,7 @@ class Api:
                     "path": final_result.get("path"),
                     "encoder": final_result.get("encoder"),
                     "encoderMode": final_result.get("encoderMode"),
+                    "renderDurationSeconds": final_result.get("renderDurationSeconds"),
                 },
             )
             return

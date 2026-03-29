@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict, model_validator
-from typing import Any, Optional, List, Dict, Union, Literal
+from typing import Any, Optional, Dict, Union, Literal, List
 
 
 class AudioConfig(BaseModel):
@@ -53,10 +53,25 @@ class TransitionConfig(BaseModel):
     duration: float
 
 
+VisualEffectType = Literal[
+    "blackwhite",
+    "invert",
+    "mirror_x",
+    "mirror_y",
+    "gamma",
+    "painting",
+    "noise",
+    "shake",
+    "float",
+]
+
+
 class Element(BaseModel):
     id: str
     type: Literal["audio", "image", "video", "caption", "effect"]
-    subType: Optional[Literal["voice", "bgm", "overlay", "transition"]] = None
+    subType: Optional[
+        Literal["voice", "bgm", "overlay", "transition", "visual-effect"]
+    ] = None
     name: Optional[str] = None
 
     start: float
@@ -73,8 +88,9 @@ class Element(BaseModel):
     transitionDuration: Optional[float] = None
     transitionStart: Optional[TransitionConfig] = None
     transitionEnd: Optional[TransitionConfig] = None
-
-    fx: Optional[str] = None
+    targetElementId: Optional[str] = None
+    effectType: Optional[VisualEffectType] = None
+    params: Optional[Dict[str, Any]] = None
 
     style: Optional[StyleConfig] = None
 

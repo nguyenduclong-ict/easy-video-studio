@@ -1,4 +1,4 @@
-export type TrackKind = "visual" | "audio" | "caption" | null;
+export type TrackKind = "visual" | "audio" | "caption" | "effect" | null;
 
 export interface TimelineTrack {
   id: string;
@@ -10,6 +10,17 @@ export interface ElementTransition {
   type: string;
   duration: number;
 }
+
+export type VisualEffectType =
+  | "blackwhite"
+  | "invert"
+  | "mirror_x"
+  | "mirror_y"
+  | "gamma"
+  | "painting"
+  | "noise"
+  | "shake"
+  | "float";
 
 export interface ElementStyle {
   layout?: {
@@ -58,7 +69,7 @@ export interface ProjectAsset {
 export interface ProjectElement {
   id: string;
   type: "image" | "video" | "audio" | "caption" | "effect";
-  subType?: "voice" | "bgm" | "overlay" | "transition" | null;
+  subType?: "voice" | "bgm" | "overlay" | "transition" | "visual-effect" | null;
   name?: string;
   start: number;
   end: number;
@@ -75,7 +86,9 @@ export interface ProjectElement {
   transitionDuration?: number;
   transitionStart?: ElementTransition | null;
   transitionEnd?: ElementTransition | null;
-  fx?: string;
+  targetElementId?: string | null;
+  effectType?: VisualEffectType | null;
+  params?: Record<string, unknown>;
   style?: ElementStyle;
   audioConfig?: {
     fadeIn?: number;

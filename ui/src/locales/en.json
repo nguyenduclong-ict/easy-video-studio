@@ -158,6 +158,7 @@
   "Easy Studio is working...": "Easy Studio is working...",
   "Rendering video...": "Rendering video...",
   "Exported video to: {{path}}": "Exported video to: {{path}}",
+  "Render time": "Render time",
   "Export error: {{error}}": "Export error: {{error}}",
   "Library import failed": "Library import failed",
   "Library upload failed": "Library upload failed",

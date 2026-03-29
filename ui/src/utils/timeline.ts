@@ -6,12 +6,15 @@ import type {
   TimelineTrack,
   TrackKind,
 } from "../types";
+import {
+  isVisualEffectElement,
+  isVisualEffectType,
+  isVisualTargetElement,
+} from "./effects";
 
 export const DEFAULT_STILL_DURATION = 5;
 export const DEFAULT_TRANSITION_DURATION = 1;
 export const DEFAULT_CAPTION_DURATION = 3;
-
-const LEGACY_TRANSITION_MATCH_WINDOW = 0.1;
 
 function normalizeDuration(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) && value > 0
@@ -50,12 +53,6 @@ function isMediaElement(
     element.type === "video" ||
     element.type === "audio"
   );
-}
-
-function isVisualElement(
-  element: ProjectElement,
-): element is ProjectElement & { type: "image" | "video" } {
-  return element.type === "image" || element.type === "video";
 }
 
 function normalizeAssetPath(path: string) {
@@ -98,44 +95,6 @@ function ensureProjectAsset(
   };
 }
 
-function assignLegacyTransition(
-  visuals: ProjectElement[],
-  transitionElement: ProjectElement,
-) {
-  const type =
-    typeof transitionElement.transitionType === "string"
-      ? transitionElement.transitionType
-      : "";
-  if (!type || type === "none") {
-    return;
-  }
-  const transition = {
-    type,
-    duration: normalizeDuration(
-      transitionElement.transitionDuration,
-      transitionElement.end - transitionElement.start ||
-        DEFAULT_TRANSITION_DURATION,
-    ),
-  } satisfies ElementTransition;
-  const startMatch = visuals.find(
-    (element) =>
-      Math.abs(element.start - transitionElement.start) <=
-      LEGACY_TRANSITION_MATCH_WINDOW,
-  );
-  if (startMatch) {
-    startMatch.transitionStart = transition;
-    return;
-  }
-  const endMatch = visuals.find(
-    (element) =>
-      Math.abs(element.end - transitionElement.end) <=
-      LEGACY_TRANSITION_MATCH_WINDOW,
-  );
-  if (endMatch) {
-    endMatch.transitionEnd = transition;
-  }
-}
-
 export function getElementTrackKind(
   element: ProjectElement,
 ): Exclude<TrackKind, null> {
@@ -145,7 +104,10 @@ export function getElementTrackKind(
   if (element.type === "audio") {
     return "audio";
   }
-  return "caption";
+  if (element.type === "caption") {
+    return "caption";
+  }
+  return "effect";
 }
 
 export function createEmptyTrack(idFactory: () => string): TimelineTrack {
@@ -156,105 +118,56 @@ export function createEmptyTrack(idFactory: () => string): TimelineTrack {
   };
 }
 
-export function normalizeProjectTimeline(
-  project: Project,
+function normalizeElement(
+  rawElement: ProjectElement,
+  assets: ProjectAsset[],
+  assetsByPath: Map<string, ProjectAsset>,
+) {
+  const nextElement = { ...rawElement };
+  if (
+    typeof nextElement.trimStart !== "number" &&
+    typeof nextElement.sourceStart === "number"
+  ) {
+    nextElement.trimStart = nextElement.sourceStart;
+  }
+  if (
+    typeof nextElement.trimEnd !== "number" &&
+    typeof nextElement.sourceEnd === "number"
+  ) {
+    nextElement.trimEnd = nextElement.sourceEnd;
+  }
+  if (
+    typeof nextElement.originalDuration !== "number" &&
+    typeof nextElement.duration === "number"
+  ) {
+    nextElement.originalDuration = nextElement.duration;
+  }
+  nextElement.transitionStart =
+    normalizeTransitionConfig(nextElement.transitionStart) ?? null;
+  nextElement.transitionEnd =
+    normalizeTransitionConfig(nextElement.transitionEnd) ?? null;
+  delete nextElement.sourceStart;
+  delete nextElement.sourceEnd;
+  delete nextElement.transitionType;
+  delete nextElement.transitionDuration;
+  delete nextElement.track;
+
+  if (isMediaElement(nextElement)) {
+    return ensureProjectAsset(assets, assetsByPath, nextElement);
+  }
+  if (nextElement.type === "effect") {
+    return isVisualEffectElement(nextElement) ? nextElement : null;
+  }
+  return nextElement;
+}
+
+function assignTrackIds(
+  elements: ProjectElement[],
+  tracks: TimelineTrack[],
   idFactory: () => string,
-): Project {
-  const rawTracks = Array.isArray(project.config?.timelineTracks)
-    ? project.config.timelineTracks
-    : [];
-  const tracks: TimelineTrack[] = rawTracks
-    .filter((track): track is TimelineTrack => Boolean(track?.id))
-    .map((track) => ({
-      id: track.id,
-      enabled: track.enabled !== false,
-      kind:
-        track.kind === "visual" ||
-        track.kind === "audio" ||
-        track.kind === "caption"
-          ? track.kind
-          : null,
-    }));
-  const existingAssets = Array.isArray(project.assets) ? project.assets : [];
-  const assets = existingAssets
-    .filter(
-      (asset): asset is ProjectAsset =>
-        Boolean(asset?.id) &&
-        (asset.kind === "image" ||
-          asset.kind === "video" ||
-          asset.kind === "audio") &&
-        typeof asset.path === "string" &&
-        asset.path.trim().length > 0,
-    )
-    .map((asset) => ({ ...asset, path: asset.path.trim() }));
-  const assetsByPath = new Map(
-    assets.map((asset) => [normalizeAssetPath(asset.path), asset] as const),
-  );
-  const visuals: ProjectElement[] = [];
-  const legacyTransitions: ProjectElement[] = [];
-  const elements: ProjectElement[] = [];
-
-  for (const element of project.elements) {
-    const nextElement = { ...element };
-    if (
-      typeof nextElement.trimStart !== "number" &&
-      typeof nextElement.sourceStart === "number"
-    ) {
-      nextElement.trimStart = nextElement.sourceStart;
-    }
-    if (
-      typeof nextElement.trimEnd !== "number" &&
-      typeof nextElement.sourceEnd === "number"
-    ) {
-      nextElement.trimEnd = nextElement.sourceEnd;
-    }
-    if (
-      typeof nextElement.originalDuration !== "number" &&
-      typeof nextElement.duration === "number"
-    ) {
-      nextElement.originalDuration = nextElement.duration;
-    }
-    nextElement.transitionStart =
-      normalizeTransitionConfig(nextElement.transitionStart) ??
-      (typeof nextElement.transitionType === "string" &&
-      nextElement.transitionType !== "none"
-        ? {
-            type: nextElement.transitionType,
-            duration: normalizeDuration(
-              nextElement.transitionDuration,
-              DEFAULT_TRANSITION_DURATION,
-            ),
-          }
-        : null);
-    nextElement.transitionEnd =
-      normalizeTransitionConfig(nextElement.transitionEnd) ?? null;
-    delete nextElement.sourceStart;
-    delete nextElement.sourceEnd;
-    delete nextElement.transitionType;
-    delete nextElement.transitionDuration;
-    delete nextElement.track;
-
-    if (nextElement.type === "effect" && nextElement.subType === "transition") {
-      legacyTransitions.push(nextElement);
-      continue;
-    }
-    if (nextElement.type === "effect") {
-      continue;
-    }
-    const withAsset = isMediaElement(nextElement)
-      ? ensureProjectAsset(assets, assetsByPath, nextElement)
-      : nextElement;
-    elements.push(withAsset);
-    if (isVisualElement(withAsset)) {
-      visuals.push(withAsset);
-    }
-  }
-
-  for (const transition of legacyTransitions) {
-    assignLegacyTransition(visuals, transition);
-  }
-
+) {
   const kindTrackMap = new Map<Exclude<TrackKind, null>, string>();
+
   for (const element of elements) {
     const kind = getElementTrackKind(element);
     let trackId = element.trackId;
@@ -290,6 +203,73 @@ export function normalizeProjectTimeline(
 
     element.trackId = trackId;
   }
+}
+
+export function normalizeProjectTimeline(
+  project: Project,
+  idFactory: () => string,
+): Project {
+  const rawTracks = Array.isArray(project.config?.timelineTracks)
+    ? project.config.timelineTracks
+    : [];
+  const tracks: TimelineTrack[] = rawTracks
+    .filter((track): track is TimelineTrack => Boolean(track?.id))
+    .map((track) => ({
+      id: track.id,
+      enabled: track.enabled !== false,
+      kind:
+        track.kind === "visual" ||
+        track.kind === "audio" ||
+        track.kind === "caption" ||
+        track.kind === "effect"
+          ? track.kind
+          : null,
+    }));
+  const existingAssets = Array.isArray(project.assets) ? project.assets : [];
+  const assets = existingAssets
+    .filter(
+      (asset): asset is ProjectAsset =>
+        Boolean(asset?.id) &&
+        (asset.kind === "image" ||
+          asset.kind === "video" ||
+          asset.kind === "audio") &&
+        typeof asset.path === "string" &&
+        asset.path.trim().length > 0,
+    )
+    .map((asset) => ({ ...asset, path: asset.path.trim() }));
+  const assetsByPath = new Map(
+    assets.map((asset) => [normalizeAssetPath(asset.path), asset] as const),
+  );
+
+  const normalizedElements = project.elements
+    .map((element) => normalizeElement(element, assets, assetsByPath))
+    .filter((element): element is ProjectElement => Boolean(element));
+
+  assignTrackIds(normalizedElements, tracks, idFactory);
+
+  const visualIds = new Set(
+    normalizedElements
+      .filter((element) => isVisualTargetElement(element))
+      .map((element) => element.id),
+  );
+
+  const elements = normalizedElements.map((element) => {
+    if (!isVisualEffectElement(element)) {
+      return element;
+    }
+    const targetElementId =
+      typeof element.targetElementId === "string" &&
+      visualIds.has(element.targetElementId)
+        ? element.targetElementId
+        : null;
+    return {
+      ...element,
+      targetElementId,
+      effectType: isVisualEffectType(element.effectType)
+        ? element.effectType
+        : "float",
+    };
+  });
 
   const usedTrackIds = new Set(
     elements.map((element) => element.trackId).filter(Boolean),

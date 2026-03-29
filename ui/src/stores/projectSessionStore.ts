@@ -23,6 +23,7 @@ interface ProjectSessionStoreState {
   confirmExportVideo: (() => Promise<void>) | null;
   duration: number;
   exportProgress: {
+    elapsedSeconds?: number | null;
     message: string;
     percent: number;
     stage: string;
@@ -31,6 +32,7 @@ interface ProjectSessionStoreState {
     isOpen: boolean;
     message: string;
     path: string | null;
+    renderDurationSeconds?: number | null;
     tone: "success" | "error";
   } | null;
   exportSettings: ExportSettings;

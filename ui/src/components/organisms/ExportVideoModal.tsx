@@ -65,6 +65,23 @@ const FORMAT_OPTIONS: Array<{
   { label: "MOV", value: "mov" },
 ];
 
+function formatElapsedTime(seconds: number | null | undefined) {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) {
+    return "0.0s";
+  }
+  if (seconds < 10) {
+    return `${seconds.toFixed(1)}s`;
+  }
+
+  const roundedSeconds = Math.round(seconds);
+  const minutes = Math.floor(roundedSeconds / 60);
+  const remainingSeconds = roundedSeconds % 60;
+  if (minutes <= 0) {
+    return `${remainingSeconds}s`;
+  }
+  return `${minutes}m ${remainingSeconds.toString().padStart(2, "0")}s`;
+}
+
 export default function ExportVideoModal() {
   const { t } = useI18n();
   const isOpen = useProjectSessionStore((state) => state.isExportModalOpen);
@@ -322,6 +339,10 @@ export default function ExportVideoModal() {
                 className="h-full rounded-full bg-blue-400 transition-[width] duration-150"
                 style={{ width: `${exportProgress?.percent ?? 0}%` }}
               />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-medium text-blue-100/90">
+              <span>{t("Render time")}</span>
+              <span>{formatElapsedTime(exportProgress?.elapsedSeconds)}</span>
             </div>
           </div>
         ) : null}

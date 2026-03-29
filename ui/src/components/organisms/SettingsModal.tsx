@@ -285,7 +285,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                       Number.parseInt(e.target.value || "1", 10) || 1,
                   }))
                 }
-                className="h-9 rounded-xl border-pink-500/40 bg-slate-950 text-[11px] text-white focus:border-pink-500/40"
+                className="rounded-lg border-pink-500/40 bg-slate-950 text-[11px] text-white focus:border-pink-500/40"
               />
             </div>
           </SettingsSection>
