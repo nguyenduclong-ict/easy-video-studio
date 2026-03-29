@@ -25,10 +25,13 @@ class EncoderSettings:
 
 
 def _select_ffmpeg_video_codec(config: dict) -> tuple[str, str]:
+    if isinstance(config, dict) and bool(config.get("_forceCpuEncoder")):
+        return ("libx264", "cpu:fallback")
+
     preference = (
         (
             os.environ.get("EASY_VIDEO_EDITOR_FFMPEG_CODEC")
-            or os.environ.get("EASY_VIDEO_EDITOR_HYBRID_CODEC", "cpu")
+            or os.environ.get("EASY_VIDEO_EDITOR_HYBRID_CODEC", "auto")
         )
         .strip()
         .lower()

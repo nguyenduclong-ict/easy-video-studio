@@ -74,13 +74,37 @@ def render_video_ffmpeg(
             }
         )
     try:
-        run_ffmpeg(
-            command,
-            progress_duration,
-            plan.work_dir,
-            encoder_settings,
-            progress_callback,
-        )
+        try:
+            run_ffmpeg(
+                command,
+                progress_duration,
+                plan.work_dir,
+                encoder_settings,
+                progress_callback,
+            )
+        except RuntimeError:
+            if not encoder_settings.encoder_mode.startswith("gpu:"):
+                raise
+
+            print("FFmpeg GPU encode failed; retrying export with libx264 fallback.")
+            cpu_config = {**config, "_forceCpuEncoder": True}
+            encoder_settings = build_encoder_settings(cpu_config)
+            command, progress_duration = build_ffmpeg_command(plan, encoder_settings)
+            if progress_callback:
+                progress_callback(
+                    {
+                        "stage": "encoding",
+                        "message": "Retrying export with CPU encoder...",
+                        "percent": 35,
+                    }
+                )
+            run_ffmpeg(
+                command,
+                progress_duration,
+                plan.work_dir,
+                encoder_settings,
+                progress_callback,
+            )
     finally:
         if os.path.isdir(plan.work_dir):
             shutil.rmtree(plan.work_dir, ignore_errors=True)

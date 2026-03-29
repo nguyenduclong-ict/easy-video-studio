@@ -207,6 +207,20 @@ def caption_segments(text: str, start: float, end: float, effect_name: str | Non
     return segments
 
 
+def reveal_lines_by_word(lines: list[str], visible_words: int) -> list[str]:
+    remaining = max(int(visible_words), 0)
+    revealed_lines: list[str] = []
+    for line in lines:
+        line_words = line.split()
+        if not line_words or remaining <= 0:
+            revealed_lines.append("")
+            continue
+        visible_in_line = min(len(line_words), remaining)
+        revealed_lines.append(" ".join(line_words[:visible_in_line]))
+        remaining -= visible_in_line
+    return revealed_lines
+
+
 def build_caption_bitmaps(
     element: dict, start: float, end: float, target_resolution: tuple[int, int]
 ) -> list[CaptionBitmapSpec]:
@@ -271,33 +285,57 @@ def build_caption_bitmaps(
     )
     effective_stroke_width = stroke_width if stroke_enabled else 0
     line_gap = max(int(font_size * 0.2), scale_preview_value(2, preview_scale, 1))
+    is_word_by_word = isinstance(text_effect, str) and text_effect == "word-by-word"
+    full_clip_lines = (
+        (
+            wrap_lines_for_font(
+                text.strip(), font, max_text_width, effective_stroke_width
+            )
+            if background_wrap
+            else [line for line in text.splitlines() if line.strip()] or [text.strip()]
+        )
+        if is_word_by_word
+        else []
+    )
 
     bitmaps: list[CaptionBitmapSpec] = []
-    for seg_start, seg_end, seg_text in caption_segments(
-        text.strip(), start, end, text_effect if isinstance(text_effect, str) else None
+    for seg_index, (seg_start, seg_end, seg_text) in enumerate(
+        caption_segments(
+            text.strip(),
+            start,
+            end,
+            text_effect if isinstance(text_effect, str) else None,
+        )
     ):
         try:
-            clip_lines = (
-                wrap_lines_for_font(
-                    seg_text, font, max_text_width, effective_stroke_width
+            if is_word_by_word:
+                source_lines = full_clip_lines
+                clip_lines = reveal_lines_by_word(full_clip_lines, seg_index + 1)
+            else:
+                clip_lines = (
+                    wrap_lines_for_font(
+                        seg_text, font, max_text_width, effective_stroke_width
+                    )
+                    if background_wrap
+                    else [line for line in seg_text.splitlines() if line.strip()]
+                    or [seg_text]
                 )
-                if background_wrap
-                else [line for line in seg_text.splitlines() if line.strip()]
-                or [seg_text]
-            )
+                source_lines = clip_lines
             line_boxes: list[LineBox] = []
             max_width = 0
             total_height = 0
 
-            for line in clip_lines:
+            for source_line, display_line in zip(
+                source_lines, clip_lines, strict=False
+            ):
                 text_width, text_height = measure_text_size(
-                    line, font, effective_stroke_width
+                    source_line or " ", font, effective_stroke_width
                 )
                 line_width = text_width + background_padding_x * 2
                 line_height = text_height + background_padding_y * 2
                 line_boxes.append(
                     LineBox(
-                        line=line,
+                        line=display_line,
                         text_width=text_width,
                         text_height=text_height,
                         line_width=line_width,

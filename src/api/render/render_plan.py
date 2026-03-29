@@ -258,14 +258,14 @@ def _build_visual_specs(
     return visual_specs, flash_specs, max_duration, audio_specs
 
 
-def _build_caption_specs(
+def _build_caption_bitmaps(
     elements: list[dict],
     enabled_track_ids: set[str],
     timeline_tracks: list[dict],
     target_resolution: tuple[int, int],
-    work_dir: str,
 ):
     caption_bitmaps = []
+    max_caption_end = 0.0
     for element in elements:
         if not isinstance(element, dict) or element.get("type") != "caption":
             continue
@@ -278,10 +278,11 @@ def _build_caption_specs(
             continue
         start = float(element.get("start", 0) or 0)
         end = float(element.get("end", 0) or 0)
+        max_caption_end = max(max_caption_end, end)
         caption_bitmaps.extend(
             build_caption_bitmaps(element, start, end, target_resolution)
         )
-    return build_caption_overlay_specs(caption_bitmaps, work_dir)
+    return caption_bitmaps, max_caption_end
 
 
 def build_render_plan(project: dict, config: dict) -> RenderPlan:
@@ -333,15 +334,20 @@ def build_render_plan(project: dict, config: dict) -> RenderPlan:
     )
     if not include_audio:
         audio_specs = []
-    caption_specs = _build_caption_specs(
+    caption_bitmaps, max_caption_end = _build_caption_bitmaps(
         elements,
         enabled_track_ids,
         timeline_tracks,
         target_resolution,
-        work_dir,
     )
     config_target_duration = float(config.get("targetDuration", 0) or 0)
-    final_duration = max(max_duration, config_target_duration, 5.0)
+    final_duration = max(max_duration, max_caption_end, config_target_duration, 5.0)
+    caption_specs = build_caption_overlay_specs(
+        caption_bitmaps,
+        work_dir,
+        target_resolution,
+        final_duration,
+    )
 
     return RenderPlan(
         visual_specs=visual_specs,

@@ -145,18 +145,21 @@ def build_ffmpeg_command(
 
     caption_input_start = next_input_index
     for spec in plan.caption_specs:
-        input_args.extend(
-            [
-                "-loop",
-                "1",
-                "-framerate",
-                str(plan.fps),
-                "-t",
-                _format_float(spec.duration),
-                "-i",
-                spec.path,
-            ]
-        )
+        if spec.path.lower().endswith(".ffconcat"):
+            input_args.extend(["-f", "concat", "-safe", "0", "-i", spec.path])
+        else:
+            input_args.extend(
+                [
+                    "-loop",
+                    "1",
+                    "-framerate",
+                    str(plan.fps),
+                    "-t",
+                    _format_float(spec.duration),
+                    "-i",
+                    spec.path,
+                ]
+            )
         next_input_index += 1
 
     for visual_index, (label, spec) in enumerate(visual_labels):
@@ -267,13 +270,23 @@ def build_ffmpeg_command(
     for caption_index, spec in enumerate(plan.caption_specs):
         caption_label = f"caption{caption_index}"
         input_index = caption_input_start + caption_index
-        filter_steps.append(
-            f"[{input_index}:v]format=rgba,setpts=PTS+{_format_float(spec.start)}/TB[{caption_label}]"
-        )
+        if spec.path.lower().endswith(".ffconcat"):
+            filter_steps.append(
+                f"[{input_index}:v]format=rgba,setpts=PTS-STARTPTS[{caption_label}]"
+            )
+        else:
+            filter_steps.append(
+                f"[{input_index}:v]format=rgba,setpts=PTS+{_format_float(spec.start)}/TB[{caption_label}]"
+            )
         next_canvas = f"captioncanvas{caption_index}"
-        filter_steps.append(
-            f"[{current_canvas}][{caption_label}]overlay=x='{_format_float(spec.x)}':y='{_format_float(spec.y)}':enable='between(t,{_format_float(spec.start)},{_format_float(spec.start + spec.duration)})':eof_action=pass:shortest=0[{next_canvas}]"
-        )
+        if spec.path.lower().endswith(".ffconcat"):
+            filter_steps.append(
+                f"[{current_canvas}][{caption_label}]overlay=x='0':y='0':eof_action=pass:shortest=0[{next_canvas}]"
+            )
+        else:
+            filter_steps.append(
+                f"[{current_canvas}][{caption_label}]overlay=x='{_format_float(spec.x)}':y='{_format_float(spec.y)}':enable='between(t,{_format_float(spec.start)},{_format_float(spec.start + spec.duration)})':eof_action=pass:shortest=0[{next_canvas}]"
+            )
         current_canvas = next_canvas
 
     audio_output_label = None
