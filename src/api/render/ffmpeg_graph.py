@@ -102,6 +102,66 @@ def _visual_effect_filters(active_effects: list[dict]) -> list[str]:
     return filters
 
 
+def _supports_gpu_float_path(
+    spec: VisualSegmentSpec,
+    plan: RenderPlan,
+    encoder_settings: EncoderSettings,
+    visual_index: int,
+) -> bool:
+    if encoder_settings.encoder_mode != "gpu:nvidia":
+        return False
+    if visual_index != 0 or spec.source_type != "image":
+        return False
+    if (
+        spec.width < plan.target_resolution[0]
+        or spec.height < plan.target_resolution[1]
+    ):
+        return False
+    if spec.start_fade > 0 or spec.end_fade > 0:
+        return False
+
+    active_effect_types = {str(effect.get("type")) for effect in spec.effects}
+    return active_effect_types == {"float"}
+
+
+def _build_gpu_float_chain(
+    input_label: str,
+    label: str,
+    spec: VisualSegmentSpec,
+    plan: RenderPlan,
+) -> tuple[list[str], str, str]:
+    motion_x, motion_y, _, _, _ = _compute_motion_expression(
+        spec.effects,
+        timeline_start=0.0,
+        target_resolution=plan.target_resolution,
+    )
+    gpu_base_label = f"{label}_gpu_base"
+    gpu_input_label = f"{label}_gpu_input"
+    gpu_output_label = f"{label}_gpu_out"
+    target_label = f"{label}_target"
+    filter_steps = [
+        (
+            f"color=c=black:s={plan.target_resolution[0]}x{plan.target_resolution[1]}:"
+            f"r={plan.fps}:d={_format_float(spec.visible_duration)},format=nv12,"
+            f"hwupload_cuda[{gpu_base_label}]"
+        ),
+        (
+            f"{input_label}format=nv12,hwupload_cuda,"
+            f"scale_cuda={spec.width}:{spec.height}[{gpu_input_label}]"
+        ),
+        (
+            f"[{gpu_base_label}][{gpu_input_label}]"
+            f"overlay_cuda=x='{_format_float(spec.x)}+({motion_x})':"
+            f"y='{_format_float(spec.y)}+({motion_y})'[{gpu_output_label}]"
+        ),
+        (
+            f"[{gpu_output_label}]hwdownload,format=nv12,format=rgba,"
+            f"setpts=PTS+{_format_float(spec.start)}/TB[{target_label}]"
+        ),
+    ]
+    return filter_steps, target_label, "0"
+
+
 def build_ffmpeg_command(
     plan: RenderPlan,
     encoder_settings: EncoderSettings,
@@ -118,7 +178,9 @@ def build_ffmpeg_command(
     visual_labels: list[tuple[str, VisualSegmentSpec]] = []
     for index, spec in enumerate(plan.visual_specs):
         source_duration = max(spec.visible_duration, 0.05)
-        input_fps = plan.fps * _motion_sample_factor(spec.source_type, spec.effects)
+        input_fps = plan.fps
+        if not _supports_gpu_float_path(spec, plan, encoder_settings, index):
+            input_fps = plan.fps * _motion_sample_factor(spec.source_type, spec.effects)
         if spec.source_type == "image":
             input_args.extend(
                 [
@@ -164,6 +226,26 @@ def build_ffmpeg_command(
 
     for visual_index, (label, spec) in enumerate(visual_labels):
         input_label = f"[{visual_index}:v]"
+        if _supports_gpu_float_path(spec, plan, encoder_settings, visual_index):
+            gpu_steps, target_label, x_expr = _build_gpu_float_chain(
+                input_label,
+                label,
+                spec,
+                plan,
+            )
+            filter_steps.extend(gpu_steps)
+            next_canvas = f"canvas{visual_index + 1}"
+            filter_steps.append(
+                (
+                    f"[{current_canvas}][{target_label}]overlay=x='{x_expr}':y='0':"
+                    f"enable='between(t,{_format_float(spec.start)},"
+                    f"{_format_float(spec.start + spec.visible_duration)})':"
+                    f"eof_action=pass:shortest=0[{next_canvas}]"
+                )
+            )
+            current_canvas = next_canvas
+            continue
+
         motion_x, motion_y, overscan_scale, max_offset_x, max_offset_y = (
             _compute_motion_expression(spec.effects, spec.start, plan.target_resolution)
         )

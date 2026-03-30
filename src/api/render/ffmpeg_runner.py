@@ -65,7 +65,7 @@ def _resolve_cpu_budget_percent(config: dict) -> int:
         except ValueError:
             pass
 
-    return 80
+    return 100
 
 
 def _resolve_render_threads(config: dict, cpu_budget_percent: int) -> int:
