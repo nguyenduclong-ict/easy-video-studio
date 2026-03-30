@@ -1,6 +1,6 @@
 from typing import Callable
 
-from .ffmpeg_renderer import render_video_ffmpeg
+from .renderer import render_video_moviepy
 
 
 def render_video(
@@ -8,4 +8,5 @@ def render_video(
     config_json: str,
     progress_callback: Callable[[dict], None] | None = None,
 ) -> dict:
-    return render_video_ffmpeg(project_json, config_json, progress_callback)
+    """Public render entrypoint used by the bridge layer to export one project."""
+    return render_video_moviepy(project_json, config_json, progress_callback)

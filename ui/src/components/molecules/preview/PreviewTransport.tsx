@@ -1,4 +1,4 @@
-import { Pause, Play, Volume2, VolumeX, Maximize2 } from "lucide-react";
+import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../../../i18n";
 
 interface PreviewTransportProps {
@@ -17,6 +17,7 @@ const PreviewTransport: React.FC<PreviewTransportProps> = ({
   onToggleFullscreen,
 }) => {
   const { t } = useI18n();
+  void onToggleFullscreen;
 
   return (
     <div className="flex items-center gap-4">
@@ -25,7 +26,7 @@ const PreviewTransport: React.FC<PreviewTransportProps> = ({
         className="text-slate-400 hover:text-white transition-colors"
         title={isPlaying ? t("Pause") : t("Play")}
       >
-        {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+        {isPlaying ? <Pause size={12} /> : <Play size={12} />}
       </button>
       <button
         className={`transition-colors ${
@@ -36,15 +37,15 @@ const PreviewTransport: React.FC<PreviewTransportProps> = ({
         onClick={onToggleMute}
         title={isMuted ? t("Unmute audio") : t("Mute audio")}
       >
-        {isMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
       </button>
-      <button
+      {/* <button
         className="text-slate-500 hover:text-slate-300 transition-colors"
         onClick={onToggleFullscreen}
         title={t("Fullscreen")}
       >
-        <Maximize2 size={16} />
-      </button>
+        <Maximize2 size={12} />
+      </button> */}
     </div>
   );
 };

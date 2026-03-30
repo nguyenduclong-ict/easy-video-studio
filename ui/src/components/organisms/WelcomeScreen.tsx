@@ -8,7 +8,6 @@ import {
   Layout,
   Plus,
   SearchCode,
-  Video,
 } from "lucide-react";
 import { Button, Input, ModalFrame, WindowControls } from "../atoms";
 import type { RecentProject } from "../../types";
@@ -58,8 +57,12 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         <div className="grid w-full max-w-4xl grid-cols-1 items-center gap-12 md:grid-cols-2">
           <div className="space-y-6 text-center text-white md:text-left">
             <div className="flex items-center justify-center gap-4 md:justify-start">
-              <div className="rounded-2xl bg-pink-600 p-3 shadow-2xl shadow-pink-900/40">
-                <Video size={48} />
+              <div className="rounded-3xl border border-white/10 bg-slate-900/70 p-2 shadow-2xl shadow-fuchsia-950/30 ring-1 ring-white/5 backdrop-blur">
+                <img
+                  src="/logo.svg"
+                  alt="Easy Video Studio logo"
+                  className="h-14 w-14"
+                />
               </div>
               <div>
                 <h1 className="text-4xl font-black uppercase italic leading-none tracking-tighter text-white">

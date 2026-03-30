@@ -151,6 +151,9 @@ function normalizeElement(
   delete nextElement.transitionType;
   delete nextElement.transitionDuration;
   delete nextElement.track;
+  if (nextElement.subType === "transition") {
+    delete nextElement.targetElementId;
+  }
 
   if (isMediaElement(nextElement)) {
     return ensureProjectAsset(assets, assetsByPath, nextElement);
@@ -274,16 +277,18 @@ export function normalizeProjectTimeline(
   const usedTrackIds = new Set(
     elements.map((element) => element.trackId).filter(Boolean),
   );
-  const normalizedTracks: TimelineTrack[] = tracks.map((track) => {
-    const assignedElement = elements.find(
-      (element) => element.trackId === track.id,
-    );
-    return {
-      id: track.id,
-      enabled: track.enabled !== false,
-      kind: assignedElement ? getElementTrackKind(assignedElement) : null,
-    };
-  });
+  const normalizedTracks: TimelineTrack[] = tracks
+    .filter((track) => usedTrackIds.has(track.id))
+    .map((track) => {
+      const assignedElement = elements.find(
+        (element) => element.trackId === track.id,
+      );
+      return {
+        id: track.id,
+        enabled: track.enabled !== false,
+        kind: assignedElement ? getElementTrackKind(assignedElement) : null,
+      };
+    });
 
   for (const trackId of usedTrackIds) {
     if (!normalizedTracks.some((track) => track.id === trackId)) {

@@ -137,7 +137,7 @@ const EditorTemplate: React.FC<EditorTemplateProps> = ({
   return (
     <div className="h-screen bg-slate-950 text-slate-200 flex flex-col font-sans overflow-hidden select-none text-xs">
       {header}
-      <div ref={containerRef} className="flex-1 flex overflow-hidden">
+      <div ref={containerRef} className="flex min-h-0 flex-1 overflow-hidden">
         <div
           className="h-full shrink-0 overflow-hidden relative"
           style={{
@@ -166,7 +166,7 @@ const EditorTemplate: React.FC<EditorTemplateProps> = ({
           </button>
         </div>
         <div
-          className="flex-1 min-w-0 overflow-hidden relative"
+          className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
           style={{ minWidth: `${minPreviewWidth}px` }}
         >
           {preview}

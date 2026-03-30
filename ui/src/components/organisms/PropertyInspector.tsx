@@ -32,6 +32,7 @@ import {
 } from "../../utils/captionFonts";
 import {
   createDefaultEffectParams,
+  getEffectElementsForVisual,
   getVisualEffectParamDefinitions,
   isVisualEffectElement,
   VISUAL_EFFECT_OPTIONS,
@@ -394,10 +395,10 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   const activeEffectParamDefinitions =
     getVisualEffectParamDefinitions(activeEffectType);
   const linkedEffectClips = activeVisualElement
-    ? (project?.elements ?? []).filter(
-        (element) =>
-          isVisualEffectElement(element) &&
-          element.targetElementId === activeVisualElement.id,
+    ? getEffectElementsForVisual(
+        project?.elements ?? [],
+        activeVisualElement,
+        project?.config?.timelineTracks ?? [],
       )
     : [];
 
@@ -763,15 +764,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       label: t(option.label),
                       value: option.value,
                     }))}
-                  />
-                  <Input
-                    label={t("Target ID")}
-                    value={activeEffectElement.targetElementId ?? ""}
-                    onChange={(e) =>
-                      onUpdateElement(activeEffectElement.id, {
-                        targetElementId: e.target.value || null,
-                      })
-                    }
                   />
                   <Input
                     label={t("Start (s)")}

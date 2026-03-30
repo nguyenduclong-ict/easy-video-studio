@@ -1,6 +1,8 @@
 import { memo } from "react";
-import { PIXELS_PER_SECOND } from "../../../constants";
-import { useTimelineViewportStore } from "../../../stores/timelineViewportStore";
+import {
+  getTimelinePixelsPerSecond,
+  useTimelineViewportStore,
+} from "../../../stores/timelineViewportStore";
 import TimelineRuler from "./TimelineRuler";
 
 interface TimelineViewportChromeProps {
@@ -37,12 +39,14 @@ const TimelineViewportChrome = memo(
     const isDraggingPlayhead = useTimelineViewportStore(
       (state) => state.isDraggingPlayhead,
     );
+    const zoom = useTimelineViewportStore((state) => state.zoom);
     const effectiveTime =
       isDraggingPlayhead && playheadPreviewTime != null
         ? playheadPreviewTime
         : currentTime;
     const playheadHeadOffset = 8;
-    const playheadX = effectiveTime * PIXELS_PER_SECOND - scrollLeft;
+    const playheadX =
+      effectiveTime * getTimelinePixelsPerSecond(zoom) - scrollLeft;
     const isPlayheadVisible =
       playheadX >= -playheadHeadOffset &&
       playheadX <= timelineContentWidth + playheadHeadOffset;

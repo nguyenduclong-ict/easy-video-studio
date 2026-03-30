@@ -1,4 +1,4 @@
-import { memo, useRef } from "react";
+import { memo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "../../utils/cn";
 
@@ -17,10 +17,18 @@ const Input = memo(
     type,
     disabled,
     readOnly,
+    onBlur,
+    onFocus,
+    onChange,
+    value,
     ...props
   }: InputProps) => {
     const inputRef = useRef<HTMLInputElement | null>(null);
     const isNumber = type === "number";
+    const [isEditingNumber, setIsEditingNumber] = useState(false);
+    const [numberDraft, setNumberDraft] = useState(() =>
+      value == null ? "" : String(value),
+    );
 
     const triggerStep = (direction: "up" | "down") => {
       const input = inputRef.current;
@@ -52,6 +60,27 @@ const Input = memo(
             readOnly={readOnly}
             spellCheck={spellCheck ?? false}
             type={type}
+            value={isNumber && isEditingNumber ? numberDraft : value}
+            onFocus={(event) => {
+              if (isNumber) {
+                setIsEditingNumber(true);
+                setNumberDraft(event.target.value);
+              }
+              onFocus?.(event);
+            }}
+            onBlur={(event) => {
+              if (isNumber) {
+                setIsEditingNumber(false);
+                setNumberDraft(event.target.value);
+              }
+              onBlur?.(event);
+            }}
+            onChange={(event) => {
+              if (isNumber) {
+                setNumberDraft(event.target.value);
+              }
+              onChange?.(event);
+            }}
             className={cn(
               baseInputClassName,
               isNumber ? "number-input pr-8" : "",

@@ -21,24 +21,17 @@ const TrackHeader = memo(
     onToggleEnabled,
   }: TrackHeaderProps) => {
     const { t } = useI18n();
-    const compact = heightPx <= 40;
 
     return (
       <div
         className="w-32 flex-shrink-0 bg-slate-900 border-r border-slate-800 flex items-center px-1.5 gap-1 shadow-lg"
         style={{ height: `${heightPx}px` }}
       >
-        <div
-          className={`${colorClass} rounded ${
-            compact ? "p-1 scale-75" : "p-1.25"
-          }`}
-        >
-          <Icon size={compact ? 12 : 14} />
+        <div className={`${colorClass} rounded p-1 scale-75`}>
+          <Icon size={12} />
         </div>
         <span
-          className={`font-bold text-slate-500 uppercase truncate ${
-            compact ? "text-[8px]" : "text-[9px]"
-          }`}
+          className={`font-bold text-slate-500 uppercase truncate text-[8px]`}
         >
           {title}
         </span>
@@ -51,11 +44,7 @@ const TrackHeader = memo(
           className="ml-auto text-slate-500 hover:text-white transition-colors"
           title={enabled ? t("Disable track") : t("Enable track")}
         >
-          {enabled ? (
-            <Eye size={compact ? 12 : 14} />
-          ) : (
-            <EyeOff size={compact ? 12 : 14} />
-          )}
+          {enabled ? <Eye size={12} /> : <EyeOff size={12} />}
         </button>
       </div>
     );

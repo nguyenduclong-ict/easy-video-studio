@@ -7,13 +7,15 @@ import {
   TimelineViewportChrome,
 } from "../molecules";
 import type { ProjectElement, TimelineTrack, TrackKind } from "../../types";
-import { PIXELS_PER_SECOND } from "../../constants";
 import type { SnapGuideState } from "../../hooks/aiStudio/appShared";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { useProjectSessionStore } from "../../stores/projectSessionStore";
 import { useTimelineEditorStore } from "../../stores/timelineEditorStore";
-import { useTimelineViewportStore } from "../../stores/timelineViewportStore";
-import { isVisualEffectElement } from "../../utils/effects";
+import {
+  getTimelinePixelsPerSecond,
+  useTimelineViewportStore,
+} from "../../stores/timelineViewportStore";
+import { getVisualIdsWithTimelineEffects } from "../../utils/effects";
 import { toMediaSrc } from "../../utils/media";
 import { getElementAssetPath } from "../../utils/projectAssets";
 import "./Timeline.css";
@@ -26,10 +28,11 @@ interface SelectionBox {
 }
 
 interface DragPreview {
-  trackId: string;
+  trackId: string | null;
   start: number;
   end: number;
   valid: boolean;
+  insertIndex?: number | null;
 }
 
 interface TrackRowProps {
@@ -60,7 +63,6 @@ const TRACK_ROW_HEIGHTS = {
   effect: 30,
   empty: 30,
 };
-
 function getTrackRowHeight(kind: TrackKind) {
   if (kind === "visual") return TRACK_ROW_HEIGHTS.visual;
   if (kind === "audio") return TRACK_ROW_HEIGHTS.audio;
@@ -73,13 +75,18 @@ interface TimelineProps {
   snapGuide: SnapGuideState | null;
   tracksContainerRef: RefObject<HTMLDivElement | null>;
   onTimelineMouseDown: (e: React.MouseEvent) => void;
+  onTimelineWheel: (e: React.WheelEvent) => void;
   onRulerMouseDown: (e: React.MouseEvent) => void;
   onInteractionStart: (e: React.MouseEvent, id: string, type: string) => void;
   onTrackDragOver: (e: React.DragEvent, trackId: string) => void;
   onTrackDragLeave: (e: React.DragEvent, trackId: string) => void;
   onTrackDrop: (e: React.DragEvent, trackId: string) => void;
+  onTrackGapDragOver: (e: React.DragEvent, insertIndex: number) => void;
+  onTrackGapDragLeave: (e: React.DragEvent, insertIndex: number) => void;
+  onTrackGapDrop: (e: React.DragEvent, insertIndex: number) => void;
   onTrackContextMenu: (e: React.MouseEvent, trackId: string) => void;
   onToggleTrackEnabled: (trackId: string) => void;
+  onReorderTrack: (trackId: string, insertIndex: number) => void;
   onClipDragOver: (e: React.DragEvent, element: ProjectElement) => void;
   onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
   onRedo: () => void;
@@ -88,6 +95,9 @@ interface TimelineProps {
   onTrimLeft: () => void;
   onTrimRight: () => void;
   onUndo: () => void;
+  onZoomChange: (zoom: number) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
 }
 
 function getTimelineClipMetrics(item: ProjectElement) {
@@ -134,6 +144,9 @@ const TrackRow = memo(
     trackId,
     timelineBodyWidth,
   }: TrackRowProps) => {
+    const pixelsPerSecond = useTimelineViewportStore((state) =>
+      getTimelinePixelsPerSecond(state.zoom),
+    );
     return (
       <div
         className="border-b border-slate-800/40 group/track relative text-white"
@@ -170,9 +183,9 @@ const TrackRow = memo(
                   : "border-red-400 bg-red-400/10"
               }`}
               style={{
-                left: `${dragPreview.start * PIXELS_PER_SECOND}px`,
+                left: `${dragPreview.start * pixelsPerSecond}px`,
                 width: `${Math.max(
-                  (dragPreview.end - dragPreview.start) * PIXELS_PER_SECOND,
+                  (dragPreview.end - dragPreview.start) * pixelsPerSecond,
                   6,
                 )}px`,
               }}
@@ -185,8 +198,8 @@ const TrackRow = memo(
               isMovingDraft && movingDraftIds.has(item.id),
             );
             const clipMetrics = getTimelineClipMetrics(item);
-            const renderLeftPx = clipMetrics.renderLeft * PIXELS_PER_SECOND;
-            const renderWidthPx = clipMetrics.renderWidth * PIXELS_PER_SECOND;
+            const renderLeftPx = clipMetrics.renderLeft * pixelsPerSecond;
+            const renderWidthPx = clipMetrics.renderWidth * pixelsPerSecond;
             const clipHeightPx =
               item.type === "image" || item.type === "video"
                 ? Math.max(rowHeight - 6, 40)
@@ -258,10 +271,14 @@ interface TimelineBodyProps {
   onClipDrop: (e: React.DragEvent, element: ProjectElement) => void;
   onInteractionStart: (e: React.MouseEvent, id: string, type: string) => void;
   onTimelineMouseDown: (e: React.MouseEvent) => void;
+  onTimelineWheel: (e: React.WheelEvent) => void;
   onTrackContextMenu: (e: React.MouseEvent, trackId: string) => void;
   onTrackDragLeave: (e: React.DragEvent, trackId: string) => void;
   onTrackDragOver: (e: React.DragEvent, trackId: string) => void;
   onTrackDrop: (e: React.DragEvent, trackId: string) => void;
+  onTrackGapDragLeave: (e: React.DragEvent, insertIndex: number) => void;
+  onTrackGapDragOver: (e: React.DragEvent, insertIndex: number) => void;
+  onTrackGapDrop: (e: React.DragEvent, insertIndex: number) => void;
   selectedIdSet: Set<string>;
   selectionBox: SelectionBox | null;
   snapGuide: SnapGuideState | null;
@@ -284,10 +301,14 @@ const TimelineBody = memo(
     onClipDrop,
     onInteractionStart,
     onTimelineMouseDown,
+    onTimelineWheel,
     onTrackContextMenu,
     onTrackDragLeave,
     onTrackDragOver,
     onTrackDrop,
+    onTrackGapDragLeave,
+    onTrackGapDragOver,
+    onTrackGapDrop,
     selectedIdSet,
     selectionBox,
     snapGuide,
@@ -300,6 +321,9 @@ const TimelineBody = memo(
     thumbnailSrcById,
     visualsWithEffects,
   }: TimelineBodyProps) => {
+    const pixelsPerSecond = useTimelineViewportStore((state) =>
+      getTimelinePixelsPerSecond(state.zoom),
+    );
     const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
       const target = e.currentTarget;
       useTimelineViewportStore
@@ -313,6 +337,7 @@ const TimelineBody = memo(
         className="scrollbar timeline-container flex-1 h-full overflow-auto bg-slate-950/20 relative"
         onMouseDown={onTimelineMouseDown}
         onScroll={handleScroll}
+        onWheel={onTimelineWheel}
       >
         <div
           className="relative"
@@ -341,38 +366,64 @@ const TimelineBody = memo(
                 top: "0px",
                 height: `${trackStackHeight}px`,
                 left: "0px",
-                transform: `translateX(${snapGuide.time * PIXELS_PER_SECOND}px)`,
+                transform: `translateX(${snapGuide.time * pixelsPerSecond}px)`,
               }}
             />
           ) : null}
 
-          {timelineTracks.map((track) => {
+          {timelineTracks.map((track, index) => {
             const items = trackItemsById.get(track.id) ?? EMPTY_TRACK_ITEMS;
+            const showGap =
+              index > 0 &&
+              timelineTracks[index - 1]?.kind !== null &&
+              track.kind !== null;
 
             return (
-              <TrackRow
-                key={track.id}
-                trackId={track.id}
-                enabled={track.enabled !== false}
-                items={items}
-                rowHeight={getTrackRowHeight(track.kind)}
-                dragPreview={
-                  dragPreview?.trackId === track.id ? dragPreview : null
-                }
-                isMovingDraft={isMovingDraft}
-                movingDraftIds={movingDraftIds}
-                thumbnailSrcById={thumbnailSrcById}
-                onClipDragOver={onClipDragOver}
-                onClipDrop={onClipDrop}
-                onInteractionStart={onInteractionStart}
-                onTrackContextMenu={onTrackContextMenu}
-                onTrackDragLeave={onTrackDragLeave}
-                onTrackDragOver={onTrackDragOver}
-                onTrackDrop={onTrackDrop}
-                selectedIdSet={selectedIdSet}
-                timelineBodyWidth={timelineBodyWidth}
-                visualsWithEffects={visualsWithEffects}
-              />
+              <div key={track.id}>
+                {showGap ? (
+                  <div
+                    className="relative h-px bg-slate-950/10"
+                    data-track-gap="true"
+                    data-insert-index={index}
+                    onDragOver={(e) => onTrackGapDragOver(e, index)}
+                    onDragLeave={(e) => onTrackGapDragLeave(e, index)}
+                    onDrop={(e) => onTrackGapDrop(e, index)}
+                  >
+                    <div className="absolute inset-x-0 top-1/2 h-3 -translate-y-1/2" />
+                    <div
+                      className={`pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 transition-opacity ${
+                        dragPreview?.insertIndex === index
+                          ? dragPreview.valid
+                            ? "bg-cyan-400 opacity-100 shadow-[0_0_10px_rgba(34,211,238,0.45)]"
+                            : "bg-red-400 opacity-100 shadow-[0_0_10px_rgba(248,113,113,0.45)]"
+                          : "bg-slate-800/40 opacity-100"
+                      }`}
+                    />
+                  </div>
+                ) : null}
+                <TrackRow
+                  trackId={track.id}
+                  enabled={track.enabled !== false}
+                  items={items}
+                  rowHeight={getTrackRowHeight(track.kind)}
+                  dragPreview={
+                    dragPreview?.trackId === track.id ? dragPreview : null
+                  }
+                  isMovingDraft={isMovingDraft}
+                  movingDraftIds={movingDraftIds}
+                  thumbnailSrcById={thumbnailSrcById}
+                  onClipDragOver={onClipDragOver}
+                  onClipDrop={onClipDrop}
+                  onInteractionStart={onInteractionStart}
+                  onTrackContextMenu={onTrackContextMenu}
+                  onTrackDragLeave={onTrackDragLeave}
+                  onTrackDragOver={onTrackDragOver}
+                  onTrackDrop={onTrackDrop}
+                  selectedIdSet={selectedIdSet}
+                  timelineBodyWidth={timelineBodyWidth}
+                  visualsWithEffects={visualsWithEffects}
+                />
+              </div>
             );
           })}
         </div>
@@ -387,13 +438,18 @@ const Timeline: React.FC<TimelineProps> = ({
   snapGuide,
   tracksContainerRef,
   onTimelineMouseDown,
+  onTimelineWheel,
   onRulerMouseDown,
   onInteractionStart,
   onTrackDragOver,
   onTrackDragLeave,
   onTrackDrop,
+  onTrackGapDragOver,
+  onTrackGapDragLeave,
+  onTrackGapDrop,
   onTrackContextMenu,
   onToggleTrackEnabled,
+  onReorderTrack,
   onClipDragOver,
   onClipDrop,
   onRedo,
@@ -402,6 +458,9 @@ const Timeline: React.FC<TimelineProps> = ({
   onTrimLeft,
   onTrimRight,
   onUndo,
+  onZoomChange,
+  onZoomIn,
+  onZoomOut,
 }) => {
   const project = useProjectSessionStore((state) => state.project);
   const timelineTracks = useProjectSessionStore(
@@ -416,6 +475,7 @@ const Timeline: React.FC<TimelineProps> = ({
   const draftElement = useTimelineEditorStore((state) => state.draftElement);
   const draftElements = useTimelineEditorStore((state) => state.draftElements);
   const dragPreview = useTimelineEditorStore((state) => state.dragPreview);
+  const zoom = useTimelineViewportStore((state) => state.zoom);
   const activeInteraction = useTimelineEditorStore(
     (state) => state.activeInteraction,
   );
@@ -459,17 +519,12 @@ const Timeline: React.FC<TimelineProps> = ({
     () => new Set((draftElements ?? []).map((item) => item.id)),
     [draftElements],
   );
-  const timelineContentWidth = Math.max(2000, duration * PIXELS_PER_SECOND);
-  const tickWidth = 5 * PIXELS_PER_SECOND;
+  const pixelsPerSecond = getTimelinePixelsPerSecond(zoom);
+  const timelineContentWidth = Math.max(2000, duration * pixelsPerSecond);
+  const tickWidth = 5 * pixelsPerSecond;
   const timelineBodyWidth = Math.max(tickWidth, timelineContentWidth);
   const tickCount = Math.max(1, Math.ceil(timelineBodyWidth / tickWidth));
-  const trackStackHeight = Math.max(
-    timelineTracks.reduce(
-      (total, track) => total + getTrackRowHeight(track.kind),
-      0,
-    ),
-    36,
-  );
+  const [trackStackHeight, setTrackStackHeight] = useState(287);
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const displayElements = useMemo(() => {
     if (!project) {
@@ -502,17 +557,8 @@ const Timeline: React.FC<TimelineProps> = ({
     return grouped;
   }, [displayElements, timelineTracks]);
   const visualsWithEffects = useMemo(() => {
-    const next = new Set<string>();
-    for (const element of displayElements) {
-      if (
-        isVisualEffectElement(element) &&
-        typeof element.targetElementId === "string"
-      ) {
-        next.add(element.targetElementId);
-      }
-    }
-    return next;
-  }, [displayElements]);
+    return getVisualIdsWithTimelineEffects(displayElements, timelineTracks);
+  }, [displayElements, timelineTracks]);
   const thumbnailSrcById = useMemo(() => {
     const next = new Map<string, string>();
     for (const element of displayElements) {
@@ -535,6 +581,7 @@ const Timeline: React.FC<TimelineProps> = ({
         hasSelection={selectedIds.length > 0}
         canTrimSelected={canTrimSelected}
         canUndo={canUndo}
+        zoom={zoom}
         onRedo={onRedo}
         canSplitSelected={canSplitSelected}
         onRemoveSelected={onRemoveSelected}
@@ -542,12 +589,22 @@ const Timeline: React.FC<TimelineProps> = ({
         onTrimLeft={onTrimLeft}
         onTrimRight={onTrimRight}
         onUndo={onUndo}
+        onZoomChange={onZoomChange}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
       />
-      <div className="flex flex-1 min-h-0 overflow-hidden">
+      <div
+        ref={(el) => {
+          // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+          el?.clientHeight && setTrackStackHeight(el.clientHeight - 8);
+        }}
+        className="flex flex-1 min-h-0 overflow-hidden"
+      >
         <TimelineSidebarRows
           timelineTracks={timelineTracks}
           getTrackRowHeight={getTrackRowHeight}
           onToggleTrackEnabled={onToggleTrackEnabled}
+          onReorderTrack={onReorderTrack}
         />
         <div className="relative flex-1 min-w-0 flex flex-col">
           <TimelineViewportChrome
@@ -566,10 +623,14 @@ const Timeline: React.FC<TimelineProps> = ({
             onClipDrop={onClipDrop}
             onInteractionStart={onInteractionStart}
             onTimelineMouseDown={onTimelineMouseDown}
+            onTimelineWheel={onTimelineWheel}
             onTrackContextMenu={onTrackContextMenu}
             onTrackDragLeave={onTrackDragLeave}
             onTrackDragOver={onTrackDragOver}
             onTrackDrop={onTrackDrop}
+            onTrackGapDragLeave={onTrackGapDragLeave}
+            onTrackGapDragOver={onTrackGapDragOver}
+            onTrackGapDrop={onTrackGapDrop}
             selectedIdSet={selectedIdSet}
             selectionBox={selectionBox}
             snapGuide={snapGuide}

@@ -69,6 +69,7 @@ const App = () => {
   const setDragPreview = useTimelineEditorStore(
     (state) => state.setDragPreview,
   );
+  const dragPreview = useTimelineEditorStore((state) => state.dragPreview);
 
   const aiMenuRef = useRef<HTMLDivElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
@@ -105,7 +106,13 @@ const App = () => {
     tracksContainerRef,
   });
 
-  const { handleRulerMouseDown } = useTimelineViewportController({
+  const {
+    handleRulerMouseDown,
+    handleTimelineWheel,
+    setZoom,
+    zoomIn,
+    zoomOut,
+  } = useTimelineViewportController({
     currentTime: playback.currentTime,
     duration: projectSession.duration,
     setCurrentTime: playback.setCurrentTime,
@@ -120,6 +127,7 @@ const App = () => {
     applyProjectUpdate: projectSession.applyProjectUpdate,
     project: projectSession.project,
     timelineTracks: projectSession.timelineTracks,
+    generateTrackId: projectSession.generateTrackId,
     currentTime: playback.currentTime,
     tracksContainerRef,
     selectionBox,
@@ -131,6 +139,7 @@ const App = () => {
     setDragPreview,
     draftElement,
     draftElements,
+    dragPreview,
   });
 
   const selectedElements = useMemo(
@@ -573,6 +582,7 @@ const App = () => {
           onTimelineMouseDown={(e) => {
             handleTimelineMouseDown(e, setSelectionBox, setSelectedIds);
           }}
+          onTimelineWheel={handleTimelineWheel}
           onRulerMouseDown={(e) => {
             playback.setIsPlaying(false);
             handleRulerMouseDown(e);
@@ -584,8 +594,12 @@ const App = () => {
           onTrackDragOver={timelineDnd.handleTrackDragOver}
           onTrackDragLeave={timelineDnd.handleTrackDragLeave}
           onTrackDrop={timelineDnd.handleTrackDrop}
+          onTrackGapDragOver={timelineDnd.handleTrackGapDragOver}
+          onTrackGapDragLeave={timelineDnd.handleTrackGapDragLeave}
+          onTrackGapDrop={timelineDnd.handleTrackGapDrop}
           onTrackContextMenu={timelineDnd.handleTrackContextMenu}
           onToggleTrackEnabled={timelineDnd.handleToggleTrackEnabled}
+          onReorderTrack={timelineDnd.handleReorderTrack}
           onClipDragOver={timelineDnd.handleClipDragOver}
           onClipDrop={timelineDnd.handleClipDrop}
           onRedo={projectSession.redoProjectChange}
@@ -594,6 +608,9 @@ const App = () => {
           onTrimLeft={timelineDnd.trimSelectedLeftToPlayhead}
           onTrimRight={timelineDnd.trimSelectedRightToPlayhead}
           onUndo={projectSession.undoProjectChange}
+          onZoomChange={setZoom}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
         />
       }
     >

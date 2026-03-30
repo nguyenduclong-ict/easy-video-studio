@@ -44,10 +44,11 @@ export type AiFeature =
   | "captionRewrite";
 
 export interface DragPreviewState {
-  trackId: string;
+  trackId: string | null;
   start: number;
   end: number;
   valid: boolean;
+  insertIndex?: number | null;
 }
 
 export interface DragAvatarState {

@@ -1,4 +1,4 @@
-import { Redo2, Trash2, Undo2 } from "lucide-react";
+import { Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { IconButton } from "../../atoms";
 import { useI18n } from "../../../i18n";
 
@@ -37,12 +37,16 @@ interface TimelineToolbarProps {
   canUndo: boolean;
   hasSelection: boolean;
   canSplitSelected: boolean;
+  zoom: number;
   onRedo: () => void;
   onRemoveSelected: () => void;
   onSplitSelected: () => void;
   onTrimLeft: () => void;
   onTrimRight: () => void;
   onUndo: () => void;
+  onZoomChange: (zoom: number) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
 }
 
 const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
@@ -51,12 +55,16 @@ const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
   canUndo,
   hasSelection,
   canSplitSelected,
+  zoom,
   onRedo,
   onRemoveSelected,
   onSplitSelected,
   onTrimLeft,
   onTrimRight,
   onUndo,
+  onZoomChange,
+  onZoomIn,
+  onZoomOut,
 }) => {
   const { t } = useI18n();
 
@@ -104,8 +112,34 @@ const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
           />
         ) : null}
       </div>
-      <div className="opacity-40 text-[7px] font-mono tracking-widest uppercase">
-        {t("Drag to multi-select")}
+      <div className="flex items-center gap-2">
+        <div className="opacity-40 text-[7px] font-mono tracking-widest uppercase">
+          {t("Drag to multi-select")}
+        </div>
+        <div className="flex h-6 items-center gap-1 pl-2 border-l border-slate-800">
+          <IconButton
+            icon={ZoomOut}
+            className="p-1 self-center"
+            title={t("Zoom out timeline")}
+            onClick={onZoomOut}
+          />
+          <input
+            type="range"
+            min={0.5}
+            max={4}
+            step={0.25}
+            value={zoom}
+            onChange={(e) => onZoomChange(Number(e.target.value))}
+            className="timeline-zoom-slider h-[0.125rem] w-full appearance-none rounded-lg accent-pink-500 cursor-pointer bg-slate-800"
+            title={t("Timeline zoom")}
+          />
+          <IconButton
+            icon={ZoomIn}
+            className="p-1 self-center"
+            title={t("Zoom in timeline")}
+            onClick={onZoomIn}
+          />
+        </div>
       </div>
     </div>
   );

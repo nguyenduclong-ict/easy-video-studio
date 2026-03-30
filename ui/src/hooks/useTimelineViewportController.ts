@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
-import { PIXELS_PER_SECOND } from "../constants";
-import { useTimelineViewportStore } from "../stores/timelineViewportStore";
+import {
+  getTimelinePixelsPerSecond,
+  useTimelineViewportStore,
+} from "../stores/timelineViewportStore";
 
 interface UseTimelineViewportControllerOptions {
   currentTime: number;
@@ -13,10 +15,15 @@ function clampTimelineTime(
   clientX: number,
   duration: number,
   tracksContainer: HTMLDivElement,
+  pixelsPerSecond: number,
 ) {
   const rect = tracksContainer.getBoundingClientRect();
   const x = clientX - rect.left + tracksContainer.scrollLeft;
-  return Math.max(0, Math.min(duration, x / PIXELS_PER_SECOND));
+  return Math.max(0, Math.min(duration, x / pixelsPerSecond));
+}
+
+function normalizeTimelineZoom(zoom: number) {
+  return Math.abs(zoom - 1) <= 0.125 ? 1 : zoom;
 }
 
 export function useTimelineViewportController({
@@ -28,6 +35,7 @@ export function useTimelineViewportController({
   const durationRef = useRef(duration);
   const currentTimeRef = useRef(currentTime);
   const pendingPlayheadTimeRef = useRef<number | null>(null);
+  const zoomRef = useRef(useTimelineViewportStore.getState().zoom);
 
   useEffect(() => {
     durationRef.current = duration;
@@ -36,6 +44,13 @@ export function useTimelineViewportController({
   useEffect(() => {
     currentTimeRef.current = currentTime;
   }, [currentTime]);
+
+  useEffect(() => {
+    const unsubscribe = useTimelineViewportStore.subscribe((state) => {
+      zoomRef.current = state.zoom;
+    });
+    return unsubscribe;
+  }, []);
 
   const handleRulerMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -48,6 +63,7 @@ export function useTimelineViewportController({
         e.clientX,
         durationRef.current,
         tracksContainer,
+        getTimelinePixelsPerSecond(zoomRef.current),
       );
       pendingPlayheadTimeRef.current = previewTime;
       useTimelineViewportStore.setState({
@@ -73,6 +89,7 @@ export function useTimelineViewportController({
         e.clientX,
         durationRef.current,
         tracksContainer,
+        getTimelinePixelsPerSecond(zoomRef.current),
       );
       pendingPlayheadTimeRef.current = previewTime;
       useTimelineViewportStore.getState().setPlayheadPreviewTime(previewTime);
@@ -101,6 +118,73 @@ export function useTimelineViewportController({
     };
   }, [setCurrentTime, tracksContainerRef]);
 
+  const setZoomAroundPlayhead = useCallback(
+    (nextZoom: number) => {
+      const normalizedZoom = normalizeTimelineZoom(nextZoom);
+      const tracksContainer = tracksContainerRef.current;
+      if (!tracksContainer) {
+        useTimelineViewportStore.getState().setZoom(normalizedZoom);
+        return;
+      }
+      const currentPixelsPerSecond = getTimelinePixelsPerSecond(
+        zoomRef.current,
+      );
+      const nextPixelsPerSecond = getTimelinePixelsPerSecond(normalizedZoom);
+      const anchorTime =
+        pendingPlayheadTimeRef.current ?? currentTimeRef.current ?? 0;
+      const playheadViewportOffset =
+        anchorTime * currentPixelsPerSecond - tracksContainer.scrollLeft;
+
+      useTimelineViewportStore.getState().setZoom(normalizedZoom);
+
+      requestAnimationFrame(() => {
+        const nextScrollLeft = Math.max(
+          0,
+          anchorTime * nextPixelsPerSecond - playheadViewportOffset,
+        );
+        tracksContainer.scrollLeft = nextScrollLeft;
+        useTimelineViewportStore
+          .getState()
+          .setScroll(nextScrollLeft, tracksContainer.scrollTop);
+      });
+    },
+    [tracksContainerRef],
+  );
+
+  const handleTimelineWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (!e.ctrlKey) {
+        return;
+      }
+      e.preventDefault();
+      const currentZoom = useTimelineViewportStore.getState().zoom;
+      const nextZoom = e.deltaY < 0 ? currentZoom + 0.25 : currentZoom - 0.25;
+      setZoomAroundPlayhead(nextZoom);
+    },
+    [setZoomAroundPlayhead],
+  );
+
+  const zoomIn = useCallback(() => {
+    const currentZoom = useTimelineViewportStore.getState().zoom;
+    setZoomAroundPlayhead(currentZoom + 0.25);
+  }, [setZoomAroundPlayhead]);
+
+  const zoomOut = useCallback(() => {
+    const currentZoom = useTimelineViewportStore.getState().zoom;
+    setZoomAroundPlayhead(currentZoom - 0.25);
+  }, [setZoomAroundPlayhead]);
+
+  const resetZoom = useCallback(() => {
+    setZoomAroundPlayhead(1);
+  }, [setZoomAroundPlayhead]);
+
+  const setZoom = useCallback(
+    (nextZoom: number) => {
+      setZoomAroundPlayhead(nextZoom);
+    },
+    [setZoomAroundPlayhead],
+  );
+
   useEffect(() => {
     return () => {
       pendingPlayheadTimeRef.current = null;
@@ -108,5 +192,12 @@ export function useTimelineViewportController({
     };
   }, []);
 
-  return { handleRulerMouseDown };
+  return {
+    handleRulerMouseDown,
+    handleTimelineWheel,
+    setZoom,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+  };
 }

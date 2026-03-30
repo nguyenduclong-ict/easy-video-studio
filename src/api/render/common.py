@@ -13,6 +13,7 @@ _ENCODER_CACHE: dict[str, bool] | None = None
 
 
 def _resolve_font_dir() -> str:
+    """Locate the bundled font directory used by caption rasterization."""
     candidates = [
         os.path.join(REPO_ROOT, "ui", "dist", "fonts"),
         os.path.join(REPO_ROOT, "ui", "public", "fonts"),
@@ -58,6 +59,7 @@ LEGACY_FONT_MAP = {
 
 
 def get_available_encoders() -> dict[str, bool]:
+    """Probe the bundled FFmpeg binary and cache the hardware encoders it exposes."""
     global _ENCODER_CACHE
     if _ENCODER_CACHE is not None:
         return _ENCODER_CACHE
@@ -89,6 +91,7 @@ def get_available_encoders() -> dict[str, bool]:
 
 
 def has_nvidia_gpu() -> bool:
+    """Detect whether the current machine exposes an NVIDIA GPU for NVENC exports."""
     try:
         result = subprocess.run(
             ["nvidia-smi"],
@@ -102,6 +105,7 @@ def has_nvidia_gpu() -> bool:
 
 
 def select_video_codec(config: dict) -> tuple[str, str]:
+    """Choose the export codec and an explanatory encoder mode label."""
     requested_codec = str(config.get("videoCodec", "h264")).lower()
     available_encoders = get_available_encoders()
 
@@ -118,6 +122,7 @@ def select_video_codec(config: dict) -> tuple[str, str]:
 
 
 def download_if_url(path_or_url: str) -> str:
+    """Download remote assets into temp storage while leaving local paths untouched."""
     if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
         ext = path_or_url.split("?")[-1].split(".")[-1]
         if len(ext) > 4 or "/" in ext:
@@ -129,6 +134,7 @@ def download_if_url(path_or_url: str) -> str:
 
 
 def resolve_element_path(element: dict, asset_map: dict[str, dict]) -> str:
+    """Resolve an element's concrete media path from asset references or inline URLs."""
     asset_id = element.get("assetId")
     if isinstance(asset_id, str):
         asset = asset_map.get(asset_id)
@@ -141,6 +147,7 @@ def resolve_element_path(element: dict, asset_map: dict[str, dict]) -> str:
 
 
 def get_layout_box(style: dict | None, target_resolution: tuple[int, int]):
+    """Convert percentage-based editor layout into absolute export coordinates."""
     if not isinstance(style, dict):
         return None
     layout = style.get("layout")
@@ -172,6 +179,7 @@ def get_layout_box(style: dict | None, target_resolution: tuple[int, int]):
 
 
 def parse_resolution(config: dict) -> tuple[int, int]:
+    """Normalize export resolution config into a concrete width and height."""
     resolution_value = config.get("resolution")
     if isinstance(resolution_value, str) and "x" in resolution_value:
         width_str, height_str = resolution_value.lower().split("x", 1)
@@ -193,6 +201,7 @@ def parse_resolution(config: dict) -> tuple[int, int]:
 
 
 def preview_stage_metrics(target_resolution: tuple[int, int]):
+    """Return scaling helpers used to map preview styles to export resolution."""
     preview_reference_sizes = {
         "9:16": (260, 462),
         "16:9": (462, 260),
@@ -214,6 +223,7 @@ def preview_stage_metrics(target_resolution: tuple[int, int]):
 
 
 def scale_preview_value(value, scale: float, minimum: int = 0):
+    """Scale one preview-space numeric style value into export pixels."""
     try:
         scaled_value = int(round(float(value) * scale))
     except (TypeError, ValueError):
@@ -222,6 +232,7 @@ def scale_preview_value(value, scale: float, minimum: int = 0):
 
 
 def sanitize_file_name(file_name: str | None) -> str:
+    """Make sure generated export file names are valid on Windows filesystems."""
     if not isinstance(file_name, str):
         return "export"
     cleaned = "".join(
@@ -232,6 +243,7 @@ def sanitize_file_name(file_name: str | None) -> str:
 
 
 def resolve_output_directory(config: dict) -> str:
+    """Resolve the export directory, defaulting to the app output folder."""
     output_directory = config.get("outputDirectory")
     if isinstance(output_directory, str) and output_directory.strip():
         os.makedirs(output_directory, exist_ok=True)
@@ -245,6 +257,7 @@ def ensure_unique_output_path(
     extension: str,
     output_directory: str,
 ) -> str:
+    """Avoid overwriting previous exports by appending a numeric suffix when needed."""
     candidate = os.path.join(output_directory, f"{base_name}.{extension}")
     if not os.path.exists(candidate):
         return candidate
@@ -258,6 +271,7 @@ def ensure_unique_output_path(
 
 
 def resolve_export_output_path(config: dict | str) -> str:
+    """Resolve the final output file path for one export request."""
     parsed_config = json.loads(config) if isinstance(config, str) else config
     if not isinstance(parsed_config, dict):
         parsed_config = {}
@@ -276,6 +290,7 @@ def resolve_export_output_path(config: dict | str) -> str:
 
 
 def hex_to_rgb(color_value: str | None):
+    """Parse a hex color string into an RGB tuple used by render styling helpers."""
     if not isinstance(color_value, str):
         return (0, 0, 0)
     color = color_value.strip().lstrip("#")

@@ -7,7 +7,7 @@ import { debugLog, debugWarn } from "../../utils/debug";
 import {
   composePreviewEffectStyle,
   getActiveEffectElementsAtTime,
-  getEffectElementsForTarget,
+  getEffectElementsForVisual,
 } from "../../utils/effects";
 import { toMediaSrc } from "../../utils/media";
 import { getElementAssetPath } from "../../utils/projectAssets";
@@ -368,7 +368,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     : 1;
   const activeVisualEffects = activeVisual
     ? getActiveEffectElementsAtTime(
-        getEffectElementsForTarget(elements, activeVisual.id),
+        getEffectElementsForVisual(elements, activeVisual, timelineTracks),
         previewTime,
       )
     : [];
@@ -418,11 +418,11 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
   }, [activeVideo, isPlaying, mediaElements, previewTime]);
 
   return (
-    <div className="relative flex h-full w-full shrink-0 flex-col items-center overflow-hidden bg-slate-950 shadow-inner">
-      <div className="mx-auto flex h-full w-full flex-1 flex-col">
+    <div className="relative flex h-full min-h-0 w-full shrink-0 flex-col items-center overflow-hidden bg-slate-950 shadow-inner">
+      <div className="mx-auto flex h-full min-h-0 w-full flex-1 flex-col">
         <div
           ref={previewContainerRef}
-          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-800 p-0"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-slate-800 p-0"
         >
           <div
             ref={previewStageRef}
@@ -573,7 +573,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
             />
           </div>
         </div>
-        <div className="flex h-10 w-full shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900/95 px-4 backdrop-blur-md">
+        <div className="flex h-8 w-full shrink-0 items-center justify-between border-t border-slate-800 bg-slate-900/95 px-4 backdrop-blur-md">
           <div className="flex items-center gap-4">
             <PreviewTransport
               isMuted={isMuted}

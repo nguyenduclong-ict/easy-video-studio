@@ -5,8 +5,11 @@ import type {
   ProjectUpdateOptions,
   TimelineTrack,
 } from "../types/index";
-import { PIXELS_PER_SECOND } from "../constants";
-import type { SnapGuideState } from "./aiStudio/appShared";
+import type { DragPreviewState, SnapGuideState } from "./aiStudio/appShared";
+import {
+  getTimelinePixelsPerSecond,
+  useTimelineViewportStore,
+} from "../stores/timelineViewportStore";
 import { getElementTrackKind } from "../utils/timeline";
 import { computeTimelineSnap } from "../utils/timelineSnap";
 
@@ -30,10 +33,11 @@ interface SelectionBox {
 }
 
 interface DragPreview {
-  trackId: string;
+  trackId: string | null;
   start: number;
   end: number;
   valid: boolean;
+  insertIndex?: number | null;
 }
 
 interface UseTimelineOptions {
@@ -43,6 +47,7 @@ interface UseTimelineOptions {
   ) => void;
   project: Project | null;
   timelineTracks: TimelineTrack[];
+  generateTrackId: () => string;
   currentTime: number;
   tracksContainerRef: React.RefObject<HTMLDivElement | null>;
   selectionBox: SelectionBox | null;
@@ -56,12 +61,14 @@ interface UseTimelineOptions {
   setDragPreview: React.Dispatch<React.SetStateAction<DragPreview | null>>;
   draftElement: ProjectElement | null;
   draftElements: ProjectElement[] | null;
+  dragPreview: DragPreviewState | null;
 }
 
 export function useTimeline({
   applyProjectUpdate,
   project,
   timelineTracks,
+  generateTrackId,
   currentTime,
   tracksContainerRef,
   selectionBox,
@@ -73,16 +80,32 @@ export function useTimeline({
   setDragPreview,
   draftElement,
   draftElements,
+  dragPreview,
 }: UseTimelineOptions) {
   const MIN_ELEMENT_DURATION = 0.2;
   const interactionRef = useRef<InteractionState | null>(null);
   const isBoxSelecting = useRef(false);
   const selectionBoxRef = useRef<SelectionBox | null>(selectionBox);
+  const dragPreviewRef = useRef<DragPreviewState | null>(dragPreview);
+  const pixelsPerSecondRef = useRef(
+    getTimelinePixelsPerSecond(useTimelineViewportStore.getState().zoom),
+  );
   const [snapGuide, setSnapGuide] = useState<SnapGuideState | null>(null);
 
   useEffect(() => {
     selectionBoxRef.current = selectionBox;
   }, [selectionBox]);
+
+  useEffect(() => {
+    dragPreviewRef.current = dragPreview;
+  }, [dragPreview]);
+
+  useEffect(() => {
+    const unsubscribe = useTimelineViewportStore.subscribe((state) => {
+      pixelsPerSecondRef.current = getTimelinePixelsPerSecond(state.zoom);
+    });
+    return unsubscribe;
+  }, []);
 
   const isTrimmableMedia = useCallback(
     (el: ProjectElement) => el.type === "audio" || el.type === "video",
@@ -127,11 +150,28 @@ export function useTimeline({
     [getMediaSourceDuration],
   );
 
-  const resolveTrackAtPointer = useCallback(
+  const resolveTrackSlotAtPointer = useCallback(
     (clientX: number, clientY: number) => {
       const container = tracksContainerRef.current;
       if (!container) {
         return null;
+      }
+      const gaps = Array.from(
+        container.querySelectorAll<HTMLElement>("[data-track-gap='true']"),
+      );
+      for (const gap of gaps) {
+        const rect = gap.getBoundingClientRect();
+        if (
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom
+        ) {
+          return {
+            type: "gap" as const,
+            insertIndex: Number(gap.dataset.insertIndex ?? "0"),
+          };
+        }
       }
       const rows = Array.from(
         container.querySelectorAll<HTMLElement>("[data-track-row='true']"),
@@ -144,7 +184,10 @@ export function useTimeline({
           clientY >= rect.top &&
           clientY <= rect.bottom
         ) {
-          return row.dataset.trackId ?? null;
+          return {
+            type: "track" as const,
+            trackId: row.dataset.trackId ?? null,
+          };
         }
       }
       return null;
@@ -317,7 +360,8 @@ export function useTimeline({
         groupElements,
       } = interactionRef.current;
 
-      const deltaSeconds = (e.clientX - (initialX ?? 0)) / PIXELS_PER_SECOND;
+      const deltaSeconds =
+        (e.clientX - (initialX ?? 0)) / pixelsPerSecondRef.current;
       requestAnimationFrame(() => {
         setDraftElement((prev) => {
           if (!prev || prev.id !== id) return null;
@@ -338,16 +382,18 @@ export function useTimeline({
                 );
 
           if (type === "move") {
-            const trackId =
-              resolveTrackAtPointer(e.clientX, e.clientY) ??
-              initialTrackId ??
-              "";
+            const hoveredSlot =
+              resolveTrackSlotAtPointer(e.clientX, e.clientY) ?? null;
             const movingGroup =
               groupElements && groupElements.length > 0
                 ? groupElements
                 : [prev];
             const anchorElement =
               movingGroup.find((element) => element.id === prev.id) ?? prev;
+            const trackId =
+              hoveredSlot?.type === "track"
+                ? (hoveredSlot.trackId ?? initialTrackId ?? "")
+                : (initialTrackId ?? "");
             const clipDuration = initialEnd! - initialStart!;
             const minGroupStart = Math.min(
               ...movingGroup.map((element) => element.start),
@@ -363,7 +409,7 @@ export function useTimeline({
               extraTargets: [{ time: currentTime }],
               activeElementId: prev.id,
               currentTrackId: trackId || prev.trackId,
-              pixelsPerSecond: PIXELS_PER_SECOND,
+              pixelsPerSecond: pixelsPerSecondRef.current,
               minTime: 0,
             });
             let nextStart = snapResult.snapped
@@ -405,6 +451,37 @@ export function useTimeline({
                 isTrackValidForElement(nextTrack, source),
             );
 
+            if (hoveredSlot?.type === "gap") {
+              const groupTrackIds = new Set(
+                movingGroup.map((element) => element.trackId).filter(Boolean),
+              );
+              const gapIsValid = groupTrackIds.size === 1;
+              setSnapGuide(
+                snapResult.snapped && snapResult.guideTime != null && gapIsValid
+                  ? { time: snapResult.guideTime, active: true }
+                  : null,
+              );
+              setDragPreview({
+                trackId: null,
+                insertIndex: hoveredSlot.insertIndex,
+                start: nextStart,
+                end: nextStart + clipDuration,
+                valid: gapIsValid,
+              });
+              setDraftElements(
+                movingGroup.map((element) => ({
+                  ...element,
+                  start: element.start + timeOffset,
+                  end: element.end + timeOffset,
+                })),
+              );
+              return {
+                ...prev,
+                start: nextStart,
+                end: nextStart + clipDuration,
+              };
+            }
+
             setSnapGuide(
               snapResult.snapped && snapResult.guideTime != null && isValidTrack
                 ? { time: snapResult.guideTime, active: true }
@@ -424,6 +501,7 @@ export function useTimeline({
                 start: nextStart,
                 end: nextStart + clipDuration,
                 valid: Boolean(isValidTrack),
+                insertIndex: null,
               });
             } else {
               setDragPreview(null);
@@ -451,7 +529,7 @@ export function useTimeline({
               extraTargets: [{ time: currentTime }],
               activeElementId: prev.id,
               currentTrackId: prev.trackId,
-              pixelsPerSecond: PIXELS_PER_SECOND,
+              pixelsPerSecond: pixelsPerSecondRef.current,
               minTime: 0,
               maxTime: maxStart,
             });
@@ -508,7 +586,7 @@ export function useTimeline({
               extraTargets: [{ time: currentTime }],
               activeElementId: prev.id,
               currentTrackId: prev.trackId,
-              pixelsPerSecond: PIXELS_PER_SECOND,
+              pixelsPerSecond: pixelsPerSecondRef.current,
               minTime: minEnd,
               maxTime: maxEnd,
             });
@@ -566,8 +644,8 @@ export function useTimeline({
         const trackRowMetrics = getTrackRowMetrics();
         const newlySelected = (project?.elements ?? [])
           .filter((el) => {
-            const elXStart = el.start * PIXELS_PER_SECOND;
-            const elXEnd = el.end * PIXELS_PER_SECOND;
+            const elXStart = el.start * pixelsPerSecondRef.current;
+            const elXEnd = el.end * pixelsPerSecondRef.current;
             const trackMetrics = trackRowMetrics.get(el.trackId ?? "");
             if (!trackMetrics) {
               return false;
@@ -589,6 +667,39 @@ export function useTimeline({
         applyProjectUpdate(
           (prev) => {
             if (type === "move" && draftElements && draftElements.length > 0) {
+              const previewState = dragPreviewRef.current;
+              if (
+                previewState?.valid &&
+                previewState.insertIndex != null &&
+                previewState.insertIndex >= 0
+              ) {
+                const nextTrackId = generateTrackId();
+                const nextTracks = [...(prev.config?.timelineTracks ?? [])];
+                nextTracks.splice(previewState.insertIndex, 0, {
+                  id: nextTrackId,
+                  kind: getElementTrackKind(draftElements[0]!),
+                  enabled: true,
+                });
+                const draftMap = new Map(
+                  draftElements.map(
+                    (element) =>
+                      [
+                        element.id,
+                        { ...element, trackId: nextTrackId },
+                      ] as const,
+                  ),
+                );
+                return {
+                  ...prev,
+                  config: {
+                    ...prev.config,
+                    timelineTracks: nextTracks,
+                  },
+                  elements: prev.elements.map(
+                    (el) => draftMap.get(el.id) ?? el,
+                  ),
+                };
+              }
               const draftMap = new Map(
                 draftElements.map((element) => [element.id, element] as const),
               );
@@ -636,7 +747,9 @@ export function useTimeline({
     setSelectedIds,
     setSelectionBox,
     tracksContainerRef,
-    resolveTrackAtPointer,
+    dragPreview,
+    generateTrackId,
+    resolveTrackSlotAtPointer,
     getTrackRowMetrics,
     getTrackIndex,
     getMediaSourceDuration,

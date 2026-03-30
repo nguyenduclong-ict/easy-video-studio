@@ -37,7 +37,7 @@ build-backend = "poetry.core.masonry.api"
 [tool.poe.tasks]
 dev = "python scripts/dev.py"
 build = "python scripts/build.py"
-re-index = "npx gitnexus analyze --embeddings"
+re-index = "npx gitnexus analyze . --embeddings"
 lint = "ruff check . --fix"
 typecheck = "pyrefly check ."
 format = "ruff format ."

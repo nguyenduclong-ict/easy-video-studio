@@ -8,29 +8,22 @@ import webview
 from src.api.bridge import Api
 from src.core.env import APP_DATA_DIR, ensure_directories
 from src.core.media_server import MediaServer
+from src.utils.app_paths import resolve_app_icon_path, resolve_app_url
+from src.utils.window import (
+    apply_frameless_taskbar_styles,
+    apply_window_icon,
+)
 
-
-def resolve_app_url() -> str:
-    dev_server_url = os.environ.get("DEV_SERVER_URL")
-    if dev_server_url:
-        return dev_server_url
-
-    root_dir = Path(__file__).resolve().parent.parent
-    if getattr(sys, "frozen", False):
-        root_dir = Path(sys._MEIPASS)  # type: ignore[attr-defined]
-
-    bundled_index = root_dir / "ui" / "dist" / "index.html"
-    if bundled_index.exists():
-        return bundled_index.as_uri()
-
-    return "http://localhost:5176"
+APP_WINDOW_TITLE = "Easy Video Studio"
 
 
 def main():
+    """Boot the desktop shell, bridge API, and native webview window."""
     ensure_directories()
 
     dev_server_url = os.environ.get("DEV_SERVER_URL")
     url = resolve_app_url()
+    icon_path = resolve_app_icon_path()
     cache_dir = Path(APP_DATA_DIR) / "webview-cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
     media_server = MediaServer(initial_allowed_roots=[APP_DATA_DIR])
@@ -39,11 +32,11 @@ def main():
     api = Api(media_server=media_server)
 
     window = webview.create_window(
-        title="Easy Video Studio",
+        title=APP_WINDOW_TITLE,
         url=url,
         js_api=api,
         width=1440,
-        height=900,
+        height=950,
         min_size=(1200, 700),
         resizable=True,
         frameless=True,
@@ -69,6 +62,8 @@ def main():
 
     def on_start() -> None:
         # add a small delay to ensure the window is fully initialized before showing it
+        apply_frameless_taskbar_styles(APP_WINDOW_TITLE)
+        apply_window_icon(icon_path, APP_WINDOW_TITLE)
         timer = threading.Timer(0.5, show_window)
         timer.start()
         log_renderer()
@@ -78,6 +73,7 @@ def main():
             func=on_start,
             debug=bool(dev_server_url and debug),
             storage_path=str(cache_dir),
+            icon=str(icon_path) if icon_path else None,
         )
     finally:
         media_server.stop()

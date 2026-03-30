@@ -15,7 +15,6 @@ import {
   Save,
   Settings2,
   Undo2,
-  Video,
 } from "lucide-react";
 import { Divider, WindowControls } from "../atoms";
 import { MenuActionItem, ProjectMenuButton } from "../molecules";
@@ -116,8 +115,12 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
     <header className="z-[60] flex h-10 shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900/90 pywebview-drag-region shadow-lg">
       <div className="flex h-full items-center gap-3 pl-2 no-drag">
         <div className="flex items-center gap-2">
-          <div className="rounded bg-pink-600 p-0.5 text-white shadow-lg">
-            <Video size={14} />
+          <div className="rounded-md border border-white/10 bg-slate-950/90 p-0.5 shadow-lg ring-1 ring-white/5">
+            <img
+              src="/logo.svg"
+              alt="Easy Video Studio logo"
+              className="h-4 w-4"
+            />
           </div>
           <span className="text-[10px] font-black uppercase italic tracking-tighter text-white">
             Easy Studio

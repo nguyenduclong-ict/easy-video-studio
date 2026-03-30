@@ -7,7 +7,7 @@ import type {
   SetStateAction,
 } from "react";
 import { pyApi } from "../api";
-import { generateId, PIXELS_PER_SECOND } from "../constants";
+import { generateId } from "../constants";
 import type {
   ElementTransition,
   Project,
@@ -39,6 +39,10 @@ import { filesToUploads } from "../utils/uploads";
 import type { DragPreviewState, SnapGuideState } from "./aiStudio/appShared";
 import { useI18n } from "../i18n";
 import { useTimelineEditorStore } from "../stores/timelineEditorStore";
+import {
+  getTimelinePixelsPerSecond,
+  useTimelineViewportStore,
+} from "../stores/timelineViewportStore";
 
 interface UseTimelineDndOptions {
   activeLibraryDragPayload: Record<string, unknown> | null;
@@ -91,6 +95,46 @@ function cloneProjectElement(element: ProjectElement) {
   return JSON.parse(JSON.stringify(element)) as ProjectElement;
 }
 
+function clampTrackInsertIndex(index: number, tracks: TimelineTrack[]) {
+  return Math.max(0, Math.min(index, tracks.length));
+}
+
+function insertTrackAtIndex(
+  tracks: TimelineTrack[],
+  track: TimelineTrack,
+  insertIndex: number,
+) {
+  const nextTracks = [...tracks];
+  nextTracks.splice(clampTrackInsertIndex(insertIndex, tracks), 0, track);
+  return nextTracks;
+}
+
+function reorderTrackList(
+  tracks: TimelineTrack[],
+  trackId: string,
+  insertIndex: number,
+) {
+  const sourceIndex = tracks.findIndex((track) => track.id === trackId);
+  if (sourceIndex < 0) {
+    return tracks;
+  }
+  const nextTracks = [...tracks];
+  const [movedTrack] = nextTracks.splice(sourceIndex, 1);
+  if (!movedTrack) {
+    return tracks;
+  }
+  const clampedInsertIndex = Math.max(
+    0,
+    Math.min(insertIndex, nextTracks.length),
+  );
+  const adjustedIndex =
+    sourceIndex < clampedInsertIndex
+      ? clampedInsertIndex - 1
+      : clampedInsertIndex;
+  nextTracks.splice(adjustedIndex, 0, movedTrack);
+  return nextTracks;
+}
+
 const MIN_TIMELINE_ELEMENT_DURATION = 0.2;
 const DEFAULT_EFFECT_CLIP_DURATION = 2;
 
@@ -133,6 +177,9 @@ export function useTimelineDnd({
   const setCopiedElements = useTimelineEditorStore(
     (state) => state.setCopiedElements,
   );
+  const pixelsPerSecond = useTimelineViewportStore((state) =>
+    getTimelinePixelsPerSecond(state.zoom),
+  );
 
   const getTrackById = useCallback(
     (trackId: string) =>
@@ -159,9 +206,9 @@ export function useTimelineDnd({
       }
       const rect = container.getBoundingClientRect();
       const x = clientX - rect.left + container.scrollLeft;
-      return Math.max(0, x / PIXELS_PER_SECOND);
+      return Math.max(0, x / pixelsPerSecond);
     },
-    [tracksContainerRef],
+    [pixelsPerSecond, tracksContainerRef],
   );
 
   const getPayloadDuration = useCallback((payload: Record<string, unknown>) => {
@@ -209,7 +256,7 @@ export function useTimelineDnd({
         elements: project?.elements ?? [],
         activeElementId,
         currentTrackId: trackId,
-        pixelsPerSecond: PIXELS_PER_SECOND,
+        pixelsPerSecond,
         minTime: 0,
       });
       const snappedStart = snapResult.snapped ? snapResult.snappedTime : start;
@@ -222,7 +269,7 @@ export function useTimelineDnd({
             : null,
       };
     },
-    [project?.elements],
+    [pixelsPerSecond, project?.elements],
   );
 
   const resolveTrackKindForPayload = useCallback(
@@ -239,6 +286,39 @@ export function useTimelineDnd({
       return null;
     },
     [],
+  );
+
+  const getNearestTrackIdForInsertIndex = useCallback(
+    (insertIndex: number) =>
+      timelineTracks[insertIndex - 1]?.id ??
+      timelineTracks[insertIndex]?.id ??
+      timelineTracks.at(-1)?.id ??
+      "",
+    [timelineTracks],
+  );
+
+  const previewTrackGapDrop = useCallback(
+    (
+      insertIndex: number,
+      start: number,
+      durationSeconds: number,
+      valid: boolean,
+    ) => {
+      const snappedRange = getSnappedRange(
+        getNearestTrackIdForInsertIndex(insertIndex),
+        start,
+        durationSeconds,
+      );
+      setSnapGuide(snappedRange.guide);
+      setDragPreview({
+        trackId: null,
+        insertIndex,
+        start: snappedRange.start,
+        end: snappedRange.end,
+        valid,
+      });
+    },
+    [getNearestTrackIdForInsertIndex, getSnappedRange, setDragPreview],
   );
 
   const handleTrackDragOver = useCallback(
@@ -311,6 +391,68 @@ export function useTimelineDnd({
         return;
       }
       setDragPreview((prev) => (prev?.trackId === trackId ? null : prev));
+      setSnapGuide(null);
+    },
+    [setDragPreview],
+  );
+
+  const handleTrackGapDragOver = useCallback(
+    (e: DragEvent, insertIndex: number) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      const payload = activeLibraryDragPayload ?? getDragPayload(e);
+      if (payload) {
+        const kind = resolveTrackKindForPayload(payload);
+        if (!kind) {
+          setDragPreview(null);
+          setSnapGuide(null);
+          return;
+        }
+        const start = getDropStartTime(e.clientX);
+        previewTrackGapDrop(
+          insertIndex,
+          start,
+          getPayloadDuration(payload),
+          true,
+        );
+        return;
+      }
+
+      const paths = extractFilePaths(e);
+      if (paths.length === 0) {
+        setDragPreview(null);
+        setSnapGuide(null);
+        return;
+      }
+      const firstKind = inferAssetKindFromPath(paths[0] ?? "");
+      if (!firstKind) {
+        setDragPreview(null);
+        setSnapGuide(null);
+        return;
+      }
+      const start = getDropStartTime(e.clientX);
+      previewTrackGapDrop(insertIndex, start, DEFAULT_STILL_DURATION, true);
+    },
+    [
+      activeLibraryDragPayload,
+      getDragPayload,
+      getDropStartTime,
+      getPayloadDuration,
+      previewTrackGapDrop,
+      resolveTrackKindForPayload,
+      setDragPreview,
+    ],
+  );
+
+  const handleTrackGapDragLeave = useCallback(
+    (e: DragEvent, insertIndex: number) => {
+      const nextTarget = e.relatedTarget as Node | null;
+      if ((e.currentTarget as HTMLElement).contains(nextTarget)) {
+        return;
+      }
+      setDragPreview((prev) =>
+        prev?.insertIndex === insertIndex && prev.trackId == null ? null : prev,
+      );
       setSnapGuide(null);
     },
     [setDragPreview],
@@ -578,6 +720,212 @@ export function useTimelineDnd({
     ],
   );
 
+  const handleTrackGapDrop = useCallback(
+    async (e: DragEvent, insertIndex: number) => {
+      e.preventDefault();
+      if (!project) {
+        clearTimelineOverlays();
+        clearActiveLibraryDragPayload();
+        return;
+      }
+
+      const start = getDropStartTime(e.clientX);
+      const payload = activeLibraryDragPayload ?? getDragPayload(e);
+      let nextSelectedId: string | null = null;
+
+      const commitInsertedTrack = (
+        kind: Exclude<TrackKind, null>,
+        buildProject: (trackId: string, prev: Project) => Project,
+      ) => {
+        const nextTrackId = generateId("track");
+        applyProjectUpdate(
+          (prev) =>
+            buildProject(nextTrackId, {
+              ...prev,
+              config: {
+                ...prev.config,
+                timelineTracks: insertTrackAtIndex(
+                  prev.config?.timelineTracks ?? [],
+                  {
+                    id: nextTrackId,
+                    kind,
+                    enabled: true,
+                  },
+                  insertIndex,
+                ),
+              },
+            }),
+          { history: "push" },
+        );
+        if (nextSelectedId) {
+          setSelectedIds([nextSelectedId]);
+        }
+        clearTimelineOverlays();
+        clearActiveLibraryDragPayload();
+      };
+
+      if (!payload) {
+        const paths = extractFilePaths(e);
+        const assets =
+          paths.length > 0
+            ? await addAssetsFromPaths(paths)
+            : await addAssetsFromFiles(Array.from(e.dataTransfer.files ?? []));
+        if (assets.length > 0) {
+          const first = assets[0]!;
+          const trackKind = first.kind === "audio" ? "audio" : "visual";
+          const snappedRange = getSnappedRange(
+            getNearestTrackIdForInsertIndex(insertIndex),
+            start,
+            first.duration ?? DEFAULT_STILL_DURATION,
+          );
+          commitInsertedTrack(trackKind, (nextTrackId, prev) => {
+            const newElement = createElementFromAsset(
+              first,
+              nextTrackId,
+              snappedRange.start,
+            );
+            nextSelectedId = newElement.id;
+            return {
+              ...prev,
+              assets: mergeProjectAssets(prev, assets),
+              elements: [...prev.elements, newElement],
+            };
+          });
+          return;
+        }
+        clearTimelineOverlays();
+        clearActiveLibraryDragPayload();
+        return;
+      }
+
+      if (payload.source === "library" || payload.source === "projectAsset") {
+        const assetKind = payload.kind;
+        if (
+          assetKind !== "image" &&
+          assetKind !== "video" &&
+          assetKind !== "audio"
+        ) {
+          clearTimelineOverlays();
+          clearActiveLibraryDragPayload();
+          return;
+        }
+
+        let asset: ProjectAsset | undefined;
+        const importedAssets: ProjectAsset[] = [];
+        if (payload.source === "library") {
+          if (typeof payload.assetId !== "string") {
+            clearTimelineOverlays();
+            clearActiveLibraryDragPayload();
+            return;
+          }
+          const imported = await pyApi.importLibraryAssetToProject(
+            payload.assetId,
+            project,
+          );
+          if (!imported.success || !imported.data) {
+            alert(
+              imported.error ??
+                t("Could not import library asset into project"),
+            );
+            clearTimelineOverlays();
+            clearActiveLibraryDragPayload();
+            return;
+          }
+          asset = imported.data;
+          importedAssets.push(imported.data);
+        } else if (typeof payload.assetId === "string") {
+          asset = (project.assets ?? []).find(
+            (item) => item.id === payload.assetId,
+          );
+        }
+
+        if (!asset) {
+          clearTimelineOverlays();
+          clearActiveLibraryDragPayload();
+          return;
+        }
+
+        const trackKind = asset.kind === "audio" ? "audio" : "visual";
+        const snappedRange = getSnappedRange(
+          getNearestTrackIdForInsertIndex(insertIndex),
+          start,
+          asset.duration ?? DEFAULT_STILL_DURATION,
+        );
+        commitInsertedTrack(trackKind, (nextTrackId, prev) => {
+          const newElement = createElementFromAsset(
+            asset!,
+            nextTrackId,
+            snappedRange.start,
+          );
+          nextSelectedId = newElement.id;
+          return {
+            ...prev,
+            assets: mergeProjectAssets(prev, importedAssets),
+            elements: [...prev.elements, newElement],
+          };
+        });
+        return;
+      }
+
+      if (
+        payload.source === "effect" &&
+        typeof payload.effectType === "string" &&
+        payload.effectType !== "none"
+      ) {
+        const targetElement = findVisualTargetAtTime(start);
+        const snappedRange = getSnappedRange(
+          getNearestTrackIdForInsertIndex(insertIndex),
+          targetElement?.start ?? start,
+          Math.max(
+            (targetElement?.end ?? start + DEFAULT_EFFECT_CLIP_DURATION) -
+              (targetElement?.start ?? start),
+            0.5,
+          ),
+        );
+        commitInsertedTrack("effect", (nextTrackId, prev) => {
+          const nextElement = createVisualEffectElement({
+            effectType: payload.effectType as VisualEffectType,
+            start: targetElement?.start ?? snappedRange.start,
+            end:
+              targetElement?.end ??
+              Math.max(
+                snappedRange.start + DEFAULT_EFFECT_CLIP_DURATION,
+                snappedRange.start + 0.5,
+              ),
+            trackId: nextTrackId,
+            targetElementId: targetElement?.id ?? null,
+          });
+          nextSelectedId = nextElement.id;
+          return {
+            ...prev,
+            elements: [...prev.elements, nextElement],
+          };
+        });
+        return;
+      }
+
+      clearTimelineOverlays();
+      clearActiveLibraryDragPayload();
+    },
+    [
+      activeLibraryDragPayload,
+      addAssetsFromFiles,
+      addAssetsFromPaths,
+      applyProjectUpdate,
+      clearActiveLibraryDragPayload,
+      clearTimelineOverlays,
+      createElementFromAsset,
+      findVisualTargetAtTime,
+      getDragPayload,
+      getDropStartTime,
+      getNearestTrackIdForInsertIndex,
+      getSnappedRange,
+      project,
+      setSelectedIds,
+      t,
+    ],
+  );
+
   const applyTransitionToElement = useCallback(
     (
       elementId: string,
@@ -790,6 +1138,27 @@ export function useTimelineDnd({
       );
     },
     [applyProjectUpdate],
+  );
+
+  const handleReorderTrack = useCallback(
+    (trackId: string, insertIndex: number) => {
+      clearTimelineOverlays();
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          config: {
+            ...prev.config,
+            timelineTracks: reorderTrackList(
+              prev.config?.timelineTracks ?? [],
+              trackId,
+              insertIndex,
+            ),
+          },
+        }),
+        { history: "push" },
+      );
+    },
+    [applyProjectUpdate, clearTimelineOverlays],
   );
 
   const handleAddCaptionAt = useCallback(
@@ -1197,7 +1566,11 @@ export function useTimelineDnd({
     handleTrackContextMenu,
     handleTrackDragLeave,
     handleTrackDragOver,
+    handleTrackGapDragLeave,
+    handleTrackGapDragOver,
+    handleTrackGapDrop,
     handleTrackDrop,
+    handleReorderTrack,
     handleToggleTrackEnabled,
     pasteCopiedElements,
     removeSelectedElements,
