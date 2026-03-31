@@ -233,6 +233,73 @@ def _normalize_summary_timeline(
     return normalized
 
 
+def _build_reference_prompt_suffix(
+    image_references: list[dict[str, Any]] | None,
+) -> tuple[str, list[dict[str, Any]]]:
+    empty_character_names = {"", "none", "null", "undefined", "n/a", "na"}
+    normalized_references: list[dict[str, Any]] = []
+    for item in image_references or []:
+        if not isinstance(item, dict):
+            continue
+        path = item.get("path")
+        role = item.get("role")
+        if not isinstance(path, str) or not path.strip() or not os.path.isfile(path):
+            continue
+        if role not in {"scene", "character"}:
+            continue
+        normalized_references.append(
+            {
+                "path": path,
+                "role": role,
+                "characterName": (
+                    ""
+                    if role != "character"
+                    else (
+                        ""
+                        if str(item.get("characterName", "")).strip().lower()
+                        in empty_character_names
+                        else str(item.get("characterName", "")).strip()
+                    )
+                ),
+            }
+        )
+    if not normalized_references:
+        return "", []
+
+    ordered_references = sorted(
+        enumerate(normalized_references),
+        key=lambda pair: (0 if pair[1]["role"] == "scene" else 1, pair[0]),
+    )
+    scene_labels: list[str] = []
+    unnamed_character_labels: list[str] = []
+    named_character_lines: list[str] = []
+    prompt_indexed_references: list[dict[str, Any]] = []
+
+    for display_index, (_, item) in enumerate(ordered_references, start=1):
+        label = f"ảnh {display_index}"
+        prompt_indexed_references.append(item)
+        if item["role"] == "scene":
+            scene_labels.append(label)
+            continue
+        if item["characterName"]:
+            named_character_lines.append(f"{label}: {item['characterName']}")
+        else:
+            unnamed_character_labels.append(label)
+
+    prompt_lines = ["Ảnh tham chiếu đầu vào:"]
+    if scene_labels:
+        prompt_lines.append(f"Bối cảnh: {', '.join(scene_labels)}")
+    if named_character_lines or unnamed_character_labels:
+        if named_character_lines:
+            prompt_lines.append("Nhân vật:")
+            prompt_lines.extend(named_character_lines)
+            if unnamed_character_labels:
+                prompt_lines.append(", ".join(unnamed_character_labels))
+        else:
+            prompt_lines.append(f"Nhân vật: {', '.join(unnamed_character_labels)}")
+    return "\n\n" + "\n".join(prompt_lines), prompt_indexed_references
+
+
 def summarize_images(
     prompt_text: str,
     target_duration: int,
@@ -310,16 +377,22 @@ def generate_image_suggestion(
     index: int,
     aspect_ratio: str | None,
     temp_dir: str,
+    image_references: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     provider_config = resolve_feature_provider("imageGeneration")
     provider = create_provider(provider_config["type"])
     size = _image_size_for_aspect_ratio(aspect_ratio)
     target_path = Path(temp_dir) / f"generated-{index + 1}.png"
+    reference_prompt_suffix, normalized_references = _build_reference_prompt_suffix(
+        image_references
+    )
+    prompt = f"{summary_item['description']}{reference_prompt_suffix}"
     image_bytes = provider.generate_image(
         provider_config=provider_config,
-        prompt=summary_item["description"],
+        prompt=prompt,
         size=size,
         quality="standard",
+        reference_images=normalized_references,
     )
     target_path.write_bytes(image_bytes)
     return {

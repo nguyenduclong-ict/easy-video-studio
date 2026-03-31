@@ -88,5 +88,6 @@ class BaseLLMProvider(ABC):
         prompt: str,
         size: str,
         quality: str,
+        reference_images: list[dict[str, Any]] | None = None,
     ) -> bytes:
         raise NotImplementedError

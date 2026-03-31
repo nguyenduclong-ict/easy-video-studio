@@ -9,7 +9,6 @@ import type {
 import {
   isVisualEffectElement,
   isVisualEffectType,
-  isVisualTargetElement,
 } from "./effects";
 
 export const DEFAULT_STILL_DURATION = 5;
@@ -151,9 +150,7 @@ function normalizeElement(
   delete nextElement.transitionType;
   delete nextElement.transitionDuration;
   delete nextElement.track;
-  if (nextElement.subType === "transition") {
-    delete nextElement.targetElementId;
-  }
+  delete nextElement.targetElementId;
 
   if (isMediaElement(nextElement)) {
     return ensureProjectAsset(assets, assetsByPath, nextElement);
@@ -250,24 +247,12 @@ export function normalizeProjectTimeline(
 
   assignTrackIds(normalizedElements, tracks, idFactory);
 
-  const visualIds = new Set(
-    normalizedElements
-      .filter((element) => isVisualTargetElement(element))
-      .map((element) => element.id),
-  );
-
   const elements = normalizedElements.map((element) => {
     if (!isVisualEffectElement(element)) {
       return element;
     }
-    const targetElementId =
-      typeof element.targetElementId === "string" &&
-      visualIds.has(element.targetElementId)
-        ? element.targetElementId
-        : null;
     return {
       ...element,
-      targetElementId,
       effectType: isVisualEffectType(element.effectType)
         ? element.effectType
         : "float",

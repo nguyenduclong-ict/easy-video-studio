@@ -1,5 +1,6 @@
 import type {
   AICaptionRewriteItem,
+  AIImageReference,
   AISuggestion,
   FeatureConfig,
   LibraryAsset,
@@ -161,12 +162,27 @@ declare global {
           outputLanguage?: string | null,
           additionalDescription?: string | null,
           parallelism?: number,
+          imageReferencesJson?: string | null,
         ): Promise<{
           success: boolean;
           jobId?: string;
           error?: string;
         }>;
         cancel_image_generation(jobId: string): Promise<{
+          success: boolean;
+          error?: string;
+        }>;
+        start_reference_image_generation(
+          role: "scene" | "character",
+          prompt: string,
+          project: string,
+          aspectRatio?: string | null,
+        ): Promise<{
+          success: boolean;
+          jobId?: string;
+          error?: string;
+        }>;
+        cancel_reference_image_generation(jobId: string): Promise<{
           success: boolean;
           error?: string;
         }>;
@@ -309,6 +325,11 @@ declare global {
           segments?: Array<{ start: number; end: number; text: string }>;
           error?: string;
         }>;
+        parse_srt_text(srtText: string): Promise<{
+          success: boolean;
+          segments?: Array<{ start: number; end: number; text: string }>;
+          error?: string;
+        }>;
         export_srt(captions: string): Promise<{
           success: boolean;
           path?: string;
@@ -415,6 +436,9 @@ export const pyApi = {
   },
   async importSrt() {
     return await getBridgeApi().import_srt();
+  },
+  async parseSrtText(srtText: string) {
+    return await getBridgeApi().parse_srt_text(srtText);
   },
   async exportSrt(
     captions: Array<{ start: number; end: number; text: string }>,
@@ -557,6 +581,7 @@ export const pyApi = {
     outputLanguage?: string | null,
     additionalDescription?: string | null,
     parallelism?: number,
+    imageReferences?: AIImageReference[] | null,
   ) {
     return await getBridgeApi().start_image_generation(
       promptText,
@@ -567,10 +592,27 @@ export const pyApi = {
       outputLanguage,
       additionalDescription,
       parallelism,
+      JSON.stringify(imageReferences ?? []),
     );
   },
   async cancelImageGeneration(jobId: string) {
     return await getBridgeApi().cancel_image_generation(jobId);
+  },
+  async startReferenceImageGeneration(
+    role: "scene" | "character",
+    prompt: string,
+    project: Project,
+    aspectRatio?: string | null,
+  ) {
+    return await getBridgeApi().start_reference_image_generation(
+      role,
+      prompt,
+      JSON.stringify(project),
+      aspectRatio,
+    );
+  },
+  async cancelReferenceImageGeneration(jobId: string) {
+    return await getBridgeApi().cancel_reference_image_generation(jobId);
   },
   async cancelImageItem(jobId: string, itemId: string) {
     return await getBridgeApi().cancel_image_item(jobId, itemId);

@@ -19,6 +19,53 @@ def _timestamp_to_seconds(value: str) -> float:
     return hours * 3600 + minutes * 60 + seconds + milliseconds / 1000
 
 
+def parse_srt_text(content: str) -> dict[str, Any]:
+    if not isinstance(content, str) or not content.strip():
+        return {"success": False, "error": "SRT content is empty"}
+
+    blocks = re.split(r"(?:\r?\n){2,}", content.strip())
+    segments: list[dict[str, Any]] = []
+
+    try:
+        for block in blocks:
+            lines = [
+                line.strip("\ufeff") for line in block.splitlines() if line.strip()
+            ]
+            if len(lines) < 2:
+                continue
+
+            cursor = 0
+            if lines[0].isdigit():
+                cursor = 1
+            if cursor >= len(lines):
+                continue
+
+            timing_line = lines[cursor]
+            if "-->" not in timing_line:
+                continue
+            start_text, end_text = [
+                part.strip() for part in timing_line.split("-->", 1)
+            ]
+            text = "\n".join(lines[cursor + 1 :]).strip()
+            if not text:
+                continue
+
+            segments.append(
+                {
+                    "start": _timestamp_to_seconds(start_text),
+                    "end": _timestamp_to_seconds(end_text),
+                    "text": text,
+                }
+            )
+    except ValueError as exc:
+        return {"success": False, "error": str(exc)}
+
+    if not segments:
+        return {"success": False, "error": "No valid SRT segments found"}
+
+    return {"success": True, "segments": segments}
+
+
 def parse_srt_file(path: str) -> dict[str, Any]:
     if not path:
         return {"success": False, "error": "Path is empty"}
@@ -30,38 +77,7 @@ def parse_srt_file(path: str) -> dict[str, Any]:
             content = f.read()
     except Exception as exc:
         return {"success": False, "error": str(exc)}
-
-    blocks = re.split(r"(?:\r?\n){2,}", content.strip())
-    segments: list[dict[str, Any]] = []
-
-    for block in blocks:
-        lines = [line.strip("\ufeff") for line in block.splitlines() if line.strip()]
-        if len(lines) < 2:
-            continue
-
-        cursor = 0
-        if lines[0].isdigit():
-            cursor = 1
-        if cursor >= len(lines):
-            continue
-
-        timing_line = lines[cursor]
-        if "-->" not in timing_line:
-            continue
-        start_text, end_text = [part.strip() for part in timing_line.split("-->", 1)]
-        text = "\n".join(lines[cursor + 1 :]).strip()
-        if not text:
-            continue
-
-        segments.append(
-            {
-                "start": _timestamp_to_seconds(start_text),
-                "end": _timestamp_to_seconds(end_text),
-                "text": text,
-            }
-        )
-
-    return {"success": True, "segments": segments}
+    return parse_srt_text(content)
 
 
 def _seconds_to_timestamp(value: float) -> str:

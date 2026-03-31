@@ -1,5 +1,5 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import "./App.css";
 import {
   AIStudioModal,
@@ -17,6 +17,7 @@ import {
   WelcomeScreen,
 } from "./components";
 import { pyApi } from "./api";
+import { generateId } from "./constants";
 import {
   useAIStudio,
   useEditorSettings,
@@ -32,7 +33,11 @@ import {
   removeProjectAssetRecord,
   upsertProjectAssets,
 } from "./utils/projectAssets";
-import { captionsToSrt, copyTextToClipboard } from "./utils/captions";
+import {
+  captionsToSrt,
+  copyTextToClipboard,
+  createDefaultCaptionStyle,
+} from "./utils/captions";
 import { filesToUploads } from "./utils/uploads";
 import { useI18n } from "./i18n";
 import { useAiStudioStore } from "./stores/aiStudioStore";
@@ -157,8 +162,79 @@ const App = () => {
     return selectedElements[0];
   }, [draftElement, selectedElements, selectedIds]);
 
+  const projectImageAdditionalDescription = useMemo(() => {
+    const imageSearch = projectSession.project?.config?.imageSearch;
+    if (
+      imageSearch &&
+      typeof imageSearch === "object" &&
+      typeof (imageSearch as { additionalDescription?: unknown })
+        .additionalDescription === "string"
+    ) {
+      return (imageSearch as { additionalDescription: string })
+        .additionalDescription;
+    }
+    return "";
+  }, [projectSession.project?.config?.imageSearch]);
+
+  const aiGenConfig = useMemo(
+    () => ({
+      ...settings.aiGenConfig,
+      additionalDescription: projectImageAdditionalDescription,
+    }),
+    [projectImageAdditionalDescription, settings.aiGenConfig],
+  );
+
+  const setAiGenConfig = useCallback<
+    React.Dispatch<React.SetStateAction<typeof aiGenConfig>>
+  >(
+    (value) => {
+      const prev = aiGenConfig;
+      const next = typeof value === "function" ? value(prev) : value;
+
+      if (
+        next.targetDuration !== prev.targetDuration ||
+        next.desiredImageCountEnabled !== prev.desiredImageCountEnabled ||
+        next.desiredImageCountMin !== prev.desiredImageCountMin ||
+        next.desiredImageCountMax !== prev.desiredImageCountMax ||
+        next.imageParallelism !== prev.imageParallelism ||
+        next.outputLanguage !== prev.outputLanguage
+      ) {
+        settings.setAiGenConfig((current) => ({
+          ...current,
+          targetDuration: next.targetDuration,
+          desiredImageCountEnabled: next.desiredImageCountEnabled,
+          desiredImageCountMin: next.desiredImageCountMin,
+          desiredImageCountMax: next.desiredImageCountMax,
+          imageParallelism: next.imageParallelism,
+          outputLanguage: next.outputLanguage,
+        }));
+      }
+
+      if (!projectSession.project) {
+        return;
+      }
+
+      if (next.additionalDescription !== prev.additionalDescription) {
+        projectSession.applyProjectUpdate((project) => ({
+          ...project,
+          config: {
+            ...(project.config ?? {}),
+            imageSearch: {
+              ...(project.config?.imageSearch &&
+              typeof project.config.imageSearch === "object"
+                ? project.config.imageSearch
+                : {}),
+              additionalDescription: next.additionalDescription,
+            },
+          },
+        }));
+      }
+    },
+    [aiGenConfig, projectSession, settings],
+  );
+
   const aiStudio = useAIStudio({
-    aiGenConfig: settings.aiGenConfig,
+    aiGenConfig,
     aspectRatio: projectSession.aspectRatio,
     applyProjectUpdate: projectSession.applyProjectUpdate,
     audioGenParams: settings.audioGenParams,
@@ -168,7 +244,7 @@ const App = () => {
     project: projectSession.project,
     selectedElementData,
     selectedIds,
-    setAiGenConfig: settings.setAiGenConfig,
+    setAiGenConfig,
     setAudioGenParams: settings.setAudioGenParams,
     setCaptionParams: settings.setCaptionParams,
     setProject: projectSession.setProject,
@@ -243,7 +319,7 @@ const App = () => {
 
   useEffect(() => {
     useSettingsStore.getState().syncSettings({
-      aiGenConfig: settings.aiGenConfig,
+      aiGenConfig,
       audioGenParams: settings.audioGenParams,
       captionParams: settings.captionParams,
       editorLayout: settings.editorLayout,
@@ -253,7 +329,7 @@ const App = () => {
       handleSaveSettings: settings.handleSaveSettings,
       isSettingsModalOpen: settings.isSettingsModalOpen,
       providers: settings.providers,
-      setAiGenConfig: settings.setAiGenConfig,
+      setAiGenConfig,
       setAudioGenParams: settings.setAudioGenParams,
       setCaptionParams: settings.setCaptionParams,
       setEditorLayout: settings.setEditorLayout,
@@ -268,7 +344,7 @@ const App = () => {
       uiLanguage: settings.uiLanguage,
       updateProvider: settings.updateProvider,
     });
-  }, [settings]);
+  }, [aiGenConfig, setAiGenConfig, settings]);
 
   useEffect(() => {
     if (!setProjectSessionExportSettings) {
@@ -486,6 +562,50 @@ const App = () => {
     await copyTextToClipboard(captionsToSrt(selectedCaptions));
   }
 
+  async function handlePasteSrtToTrack(trackId: string) {
+    useTimelineEditorStore.getState().setTrackContextMenu(null);
+    if (!project) {
+      return;
+    }
+    if (!navigator.clipboard?.readText) {
+      alert(t("Could not read clipboard."));
+      return;
+    }
+
+    let srtText = "";
+    try {
+      srtText = await navigator.clipboard.readText();
+    } catch {
+      alert(t("Could not read clipboard."));
+      return;
+    }
+
+    const result = await pyApi.parseSrtText(srtText);
+    if (!result.success || !result.segments?.length) {
+      alert(result.error ?? t("Could not parse the SRT content."));
+      return;
+    }
+
+    const captionElements = result.segments.map((segment) => ({
+      id: generateId("caption"),
+      type: "caption" as const,
+      name: `${t("Caption")} ${segment.start.toFixed(1)}s`,
+      text: segment.text,
+      start: segment.start,
+      end: segment.end,
+      trackId,
+      style: createDefaultCaptionStyle(),
+    }));
+
+    projectSession.applyProjectUpdate(
+      (prev) => ({
+        ...prev,
+        elements: [...prev.elements, ...captionElements],
+      }),
+      { history: "push" },
+    );
+  }
+
   const snapGuide = timelineDnd.snapGuide ?? interactionSnapGuide;
 
   useTimelineKeyboardShortcuts({
@@ -625,6 +745,9 @@ const App = () => {
               timelineDnd.trackContextMenu!.time,
             )
           }
+          onPasteSrt={() =>
+            void handlePasteSrtToTrack(timelineDnd.trackContextMenu!.trackId)
+          }
           onImportSrt={() =>
             void timelineDnd.handleImportSrtToTrack(
               timelineDnd.trackContextMenu!.trackId,
@@ -645,8 +768,8 @@ const App = () => {
         setProviders={settings.setProviders}
         featureConfig={settings.featureConfig}
         setFeatureConfig={settings.setFeatureConfig}
-        aiGenConfig={settings.aiGenConfig}
-        setAiGenConfig={settings.setAiGenConfig}
+        aiGenConfig={aiGenConfig}
+        setAiGenConfig={setAiGenConfig}
         aspectRatio={projectSession.aspectRatio}
         setAspectRatio={projectSession.setAspectRatio}
         uiLanguage={settings.uiLanguage}
@@ -669,8 +792,8 @@ const App = () => {
         setCaptionParams={settings.setCaptionParams}
         captionRewriteConfig={settings.captionRewriteConfig}
         setCaptionRewriteConfig={settings.setCaptionRewriteConfig}
-        aiGenConfig={settings.aiGenConfig}
-        setAiGenConfig={settings.setAiGenConfig}
+        aiGenConfig={aiGenConfig}
+        setAiGenConfig={setAiGenConfig}
         onAITask={aiStudio.handleAITask}
         extractSourcePath={aiStudio.extractSourcePath}
         extractSourceName={aiStudio.extractSourceName}
@@ -686,6 +809,27 @@ const App = () => {
         onCancelVoice={aiStudio.cancelVoiceTask}
         imagePromptDraft={aiStudio.imagePromptDraft}
         setImagePromptDraft={aiStudio.setImagePromptDraft}
+        projectAssets={(project.assets ?? []).filter(
+          (asset) => asset.kind === "image",
+        )}
+        sceneReferencesEnabled={aiStudio.sceneReferencesEnabled}
+        characterReferencesEnabled={aiStudio.characterReferencesEnabled}
+        sceneReferences={aiStudio.sceneReferences}
+        characterReferences={aiStudio.characterReferences}
+        onSceneReferencesEnabledChange={aiStudio.setSceneReferencesEnabled}
+        onCharacterReferencesEnabledChange={
+          aiStudio.setCharacterReferencesEnabled
+        }
+        onAddReferenceAssets={aiStudio.addReferenceAssetIds}
+        onRemoveReference={aiStudio.removeReference}
+        onCharacterReferenceNameChange={aiStudio.updateCharacterReferenceName}
+        onUploadImageReferences={aiStudio.uploadImageReferences}
+        referenceGenerationJobs={aiStudio.referenceGenerationJobs}
+        onStartReferenceImageGeneration={aiStudio.startReferenceImageGeneration}
+        onCancelReferenceImageGeneration={
+          aiStudio.cancelReferenceImageGeneration
+        }
+        onDismissReferenceGenerationJob={aiStudio.dismissReferenceGenerationJob}
         captionRewriteScriptDraft={aiStudio.captionRewriteScriptDraft}
         setCaptionRewriteScriptDraft={aiStudio.setCaptionRewriteScriptDraft}
         captionRewriteSrtDraft={aiStudio.captionRewriteSrtDraft}

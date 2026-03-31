@@ -20,10 +20,13 @@ import {
   Select,
 } from "../atoms";
 import { PromptSection, ReviewToolbar, SuggestionCard } from "../molecules";
+import { useRef } from "react";
 import type {
   AICaptionRewriteItem,
   AIImageGenerationItem,
+  AIImageReference,
   AISuggestion,
+  ProjectAsset,
   TtsVoiceOption,
 } from "../../types";
 import type { AiFeature } from "../../hooks/aiStudio/appShared";
@@ -96,6 +99,22 @@ interface AIStudioModalProps {
   onCancelVoice: () => void;
   imagePromptDraft: string;
   setImagePromptDraft: React.Dispatch<React.SetStateAction<string>>;
+  projectAssets: ProjectAsset[];
+  sceneReferencesEnabled: boolean;
+  characterReferencesEnabled: boolean;
+  sceneReferences: AIImageReference[];
+  characterReferences: AIImageReference[];
+  onSceneReferencesEnabledChange: React.Dispatch<React.SetStateAction<boolean>>;
+  onCharacterReferencesEnabledChange: React.Dispatch<
+    React.SetStateAction<boolean>
+  >;
+  onToggleSceneReference: (asset: ProjectAsset) => void;
+  onToggleCharacterReference: (asset: ProjectAsset) => void;
+  onCharacterReferenceNameChange: (assetId: string, value: string) => void;
+  onUploadImageReferences: (
+    role: "scene" | "character",
+    files: File[],
+  ) => Promise<void>;
   captionRewriteScriptDraft: string;
   setCaptionRewriteScriptDraft: React.Dispatch<React.SetStateAction<string>>;
   captionRewriteSrtDraft: string;
@@ -187,6 +206,17 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   onCancelVoice,
   imagePromptDraft,
   setImagePromptDraft,
+  projectAssets,
+  sceneReferencesEnabled,
+  characterReferencesEnabled,
+  sceneReferences,
+  characterReferences,
+  onSceneReferencesEnabledChange,
+  onCharacterReferencesEnabledChange,
+  onToggleSceneReference,
+  onToggleCharacterReference,
+  onCharacterReferenceNameChange,
+  onUploadImageReferences,
   captionRewriteScriptDraft,
   setCaptionRewriteScriptDraft,
   captionRewriteSrtDraft,
@@ -372,6 +402,177 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
       label: audioGenParams.voice,
       value: audioGenParams.voice,
     });
+  }
+
+  const sceneUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const characterUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  async function handleUploadReferenceFiles(
+    role: "scene" | "character",
+    files: FileList | null,
+  ) {
+    if (!files || files.length === 0) {
+      return;
+    }
+    try {
+      await onUploadImageReferences(role, Array.from(files));
+    } catch (err) {
+      alert(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function renderReferencePicker(
+    role: "scene" | "character",
+    label: string,
+    enabled: boolean,
+    setEnabled: React.Dispatch<React.SetStateAction<boolean>>,
+    selectedReferences: AIImageReference[],
+  ) {
+    const selectedAssetIds = new Set(
+      selectedReferences.map((reference) => reference.assetId),
+    );
+    const inputRef =
+      role === "scene" ? sceneUploadInputRef : characterUploadInputRef;
+    return (
+      <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-[8px] font-bold uppercase tracking-widest text-slate-500">
+              {label}
+            </div>
+            <div className="text-[10px] text-slate-400">
+              {role === "scene"
+                ? t(
+                    "Use one or more reference images to lock the scene context.",
+                  )
+                : t(
+                    "Use one or more reference images to keep character consistency.",
+                  )}
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={enabled}
+            onClick={() => setEnabled((prev) => !prev)}
+            disabled={isImageGenerating || isCancellingImage}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full border transition ${
+              enabled
+                ? "border-pink-500/60 bg-pink-500/20"
+                : "border-slate-700 bg-slate-900"
+            } ${
+              isImageGenerating || isCancellingImage
+                ? "cursor-not-allowed opacity-60"
+                : ""
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-white transition ${
+                enabled ? "translate-x-6" : "translate-x-1"
+              }`}
+            />
+          </button>
+        </div>
+        {enabled ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => inputRef.current?.click()}
+                disabled={isImageGenerating || isCancellingImage}
+              >
+                {t("Upload images")}
+              </Button>
+              <input
+                ref={inputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  void handleUploadReferenceFiles(role, e.target.files);
+                  e.currentTarget.value = "";
+                }}
+              />
+              <span className="text-[10px] text-slate-500">
+                {t("Uploaded images are also imported into project assets.")}
+              </span>
+            </div>
+            {projectAssets.length > 0 ? (
+              <div className="grid max-h-56 grid-cols-2 gap-2 overflow-y-auto pr-1">
+                {projectAssets.map((asset) => {
+                  const selected = selectedAssetIds.has(asset.id);
+                  const previewSrc = toMediaSrc(asset.path, mediaServerInfo);
+                  return (
+                    <button
+                      key={`${role}-${asset.id}`}
+                      type="button"
+                      onClick={() =>
+                        role === "scene"
+                          ? onToggleSceneReference(asset)
+                          : onToggleCharacterReference(asset)
+                      }
+                      disabled={isImageGenerating || isCancellingImage}
+                      className={`overflow-hidden rounded-xl border text-left transition ${
+                        selected
+                          ? "border-pink-500/70 bg-pink-500/10"
+                          : "border-slate-800 bg-slate-950/70 hover:border-slate-600"
+                      }`}
+                    >
+                      {previewSrc ? (
+                        <img
+                          src={previewSrc}
+                          alt={asset.name}
+                          className="h-24 w-full bg-slate-900 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-24 items-center justify-center bg-slate-900 text-slate-500">
+                          <ImageIcon size={20} />
+                        </div>
+                      )}
+                      <div className="space-y-1 px-3 py-2">
+                        <div className="truncate text-[10px] font-semibold text-white">
+                          {asset.name}
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          {selected ? t("Selected") : t("Click to select")}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-[10px] text-slate-400">
+                {t(
+                  "No image assets in this project yet. Upload one to get started.",
+                )}
+              </div>
+            )}
+            {role === "character" && selectedReferences.length > 0 ? (
+              <div className="space-y-2">
+                {selectedReferences.map((reference, index) => (
+                  <Input
+                    key={reference.assetId}
+                    label={t("Character name {{index}}", { index: index + 1 })}
+                    value={reference.characterName ?? ""}
+                    onChange={(e) =>
+                      onCharacterReferenceNameChange(
+                        reference.assetId,
+                        e.target.value,
+                      )
+                    }
+                    disabled={isImageGenerating || isCancellingImage}
+                    placeholder={t("Optional name, e.g. Alice")}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
   }
 
   if (!feature || !meta) {
@@ -815,7 +1016,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
         {feature === "image" ? (
           <PromptSection
             accentClass="border-l-purple-500/50"
-            title={t("Create Image")}
+            title={t("Create Series Images")}
             icon={<ImageIcon size={14} className="text-purple-400" />}
             action={
               <Button variant="ai" size="sm" onClick={() => onAITask("image")}>
@@ -922,6 +1123,20 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 </div>
               </div>
             </div>
+            {renderReferencePicker(
+              "scene",
+              t("Choose scene references"),
+              sceneReferencesEnabled,
+              onSceneReferencesEnabledChange,
+              sceneReferences,
+            )}
+            {renderReferencePicker(
+              "character",
+              t("Choose character references"),
+              characterReferencesEnabled,
+              onCharacterReferencesEnabledChange,
+              characterReferences,
+            )}
             <Select
               label={t("Image description output language")}
               value={aiGenConfig.outputLanguage}

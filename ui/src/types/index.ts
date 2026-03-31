@@ -66,6 +66,13 @@ export interface ProjectAsset {
   sourceKey?: string;
 }
 
+export interface AISeriesReferenceConfig {
+  sceneReferencesEnabled: boolean;
+  characterReferencesEnabled: boolean;
+  sceneReferences: AIImageReference[];
+  characterReferences: AIImageReference[];
+}
+
 export interface ProjectElement {
   id: string;
   type: "image" | "video" | "audio" | "caption" | "effect";
@@ -86,7 +93,6 @@ export interface ProjectElement {
   transitionDuration?: number;
   transitionStart?: ElementTransition | null;
   transitionEnd?: ElementTransition | null;
-  targetElementId?: string | null;
   effectType?: VisualEffectType | null;
   params?: Record<string, unknown>;
   style?: ElementStyle;
@@ -109,6 +115,7 @@ export interface Project {
   elements: ProjectElement[];
   assets?: ProjectAsset[];
   config?: Record<string, unknown> & {
+    aiSeriesReferences?: AISeriesReferenceConfig;
     timelineTracks?: TimelineTrack[];
   };
   [key: string]: unknown;
@@ -224,6 +231,7 @@ export interface AICaptionRewriteItem {
   end: number;
   text: string;
   status: "suggested" | "accepted" | "rejected";
+  sourceCaptionId?: string;
 }
 
 export interface AIImageGenerationItem {
@@ -234,5 +242,24 @@ export interface AIImageGenerationItem {
   suggestedEnd: number;
   generationState: "queued" | "generating" | "done" | "failed" | "cancelled";
   suggestion?: AISuggestion | null;
+  error?: string | null;
+}
+
+export type ImageReferenceRole = "scene" | "character";
+
+export interface AIImageReference {
+  assetId: string;
+  path: string;
+  name: string;
+  role: ImageReferenceRole;
+  characterName?: string | null;
+}
+
+export interface AIReferenceGenerationJob {
+  jobId: string;
+  role: ImageReferenceRole;
+  prompt: string;
+  status: "queued" | "generating" | "completed" | "failed" | "cancelled";
+  asset?: ProjectAsset | null;
   error?: string | null;
 }

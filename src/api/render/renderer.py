@@ -283,12 +283,6 @@ def _build_visual_sources(
         if isinstance(asset, dict) and isinstance(asset.get("id"), str)
     }
     preview_scale = preview_stage_metrics(target_resolution)["scale"]
-    timeline_tracks = project.get("config", {}).get("timelineTracks", [])
-    track_order = {
-        str(track.get("id")): index
-        for index, track in enumerate(timeline_tracks)
-        if isinstance(track, dict) and isinstance(track.get("id"), str)
-    }
     visuals: list[VisualSource] = []
     closed_resources: list = []
     total_started_at = time.perf_counter()
@@ -321,7 +315,6 @@ def _build_visual_sources(
             elements,
             element,
             enabled_tracks,
-            track_order=track_order,
         )
         source_type = str(element.get("type"))
         source = VisualSource(

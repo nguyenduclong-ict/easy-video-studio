@@ -1,4 +1,4 @@
-export { default as AIStudioModal } from "./AIStudioModal";
+export { default as AIStudioModal } from "./AIStudioModalV2";
 export { default as AppHeader } from "./AppHeader";
 export { default as ExportVideoModal } from "./ExportVideoModal";
 export { default as ExportVideoResultDialog } from "./ExportVideoResultDialog";

@@ -47,10 +47,8 @@ def normalize_effects(
     elements: list[dict],
     visual_element: dict,
     enabled_track_ids: set[str] | None = None,
-    track_order: dict[str, int] | None = None,
 ) -> list[dict]:
     """Collect visual effects that overlap one visual clip on the export timeline."""
-    visual_id = str(visual_element.get("id", "")).strip()
     visual_start = float(visual_element.get("start", 0.0) or 0.0)
     visual_end = float(visual_element.get("end", visual_start) or visual_start)
     normalized: list[dict] = []
@@ -73,16 +71,6 @@ def normalize_effects(
         start = float(element.get("start", 0.0) or 0.0)
         end = float(element.get("end", start) or start)
         if max(end, start) <= visual_start or start >= visual_end:
-            continue
-        if (
-            _resolve_effect_visual_target(
-                elements,
-                element,
-                enabled_track_ids=enabled_track_ids,
-                track_order=track_order,
-            )
-            != visual_id
-        ):
             continue
         params = {}
         if isinstance(element.get("params"), dict):
@@ -110,87 +98,6 @@ def get_active_effects(effects: list[dict], timeline_time: float) -> list[dict]:
         <= timeline_time
         < float(effect.get("end", 0.0) or 0.0)
     ]
-
-
-def _get_overlap_duration(
-    start_a: float,
-    end_a: float,
-    start_b: float,
-    end_b: float,
-) -> float:
-    return max(0.0, min(end_a, end_b) - max(start_a, start_b))
-
-
-def _track_distance(
-    effect_track_id: str | None,
-    visual_track_id: str | None,
-    track_order: dict[str, int] | None,
-) -> int:
-    if not track_order or not effect_track_id or not visual_track_id:
-        return 1_000_000
-    effect_index = track_order.get(effect_track_id)
-    visual_index = track_order.get(visual_track_id)
-    if effect_index is None or visual_index is None:
-        return 1_000_000
-    return abs(effect_index - visual_index)
-
-
-def _resolve_effect_visual_target(
-    elements: list[dict],
-    effect_element: dict,
-    enabled_track_ids: set[str] | None = None,
-    track_order: dict[str, int] | None = None,
-) -> str | None:
-    effect_start = float(effect_element.get("start", 0.0) or 0.0)
-    effect_end = float(effect_element.get("end", effect_start) or effect_start)
-    effect_track_id = (
-        str(effect_element.get("trackId"))
-        if isinstance(effect_element.get("trackId"), str)
-        else None
-    )
-
-    candidates: list[tuple[int, float, float, str]] = []
-    for element in elements:
-        if not isinstance(element, dict) or element.get("type") not in {
-            "image",
-            "video",
-        }:
-            continue
-        visual_id = str(element.get("id", "")).strip()
-        if not visual_id:
-            continue
-        visual_track_id = (
-            str(element.get("trackId"))
-            if isinstance(element.get("trackId"), str)
-            else None
-        )
-        if (
-            enabled_track_ids
-            and visual_track_id is not None
-            and visual_track_id not in enabled_track_ids
-        ):
-            continue
-        visual_start = float(element.get("start", 0.0) or 0.0)
-        visual_end = float(element.get("end", visual_start) or visual_start)
-        overlap = _get_overlap_duration(
-            effect_start, effect_end, visual_start, visual_end
-        )
-        if overlap <= 0:
-            continue
-        candidates.append(
-            (
-                _track_distance(effect_track_id, visual_track_id, track_order),
-                -overlap,
-                abs(effect_start - visual_start),
-                visual_id,
-            )
-        )
-
-    if not candidates:
-        return None
-
-    candidates.sort()
-    return candidates[0][3]
 
 
 def _motion_padding(effects: list[dict], preview_scale: float) -> tuple[int, int]:

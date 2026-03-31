@@ -1,5 +1,5 @@
 import { generateId } from "../constants";
-import type { ProjectElement, TimelineTrack, VisualEffectType } from "../types";
+import type { ProjectElement, VisualEffectType } from "../types";
 
 export { type VisualEffectType } from "../types";
 
@@ -147,7 +147,6 @@ export function createVisualEffectElement(options: {
   start: number;
   end: number;
   trackId?: string;
-  targetElementId?: string | null;
   params?: Record<string, unknown>;
 }) {
   return {
@@ -160,7 +159,6 @@ export function createVisualEffectElement(options: {
     start: options.start,
     end: options.end,
     trackId: options.trackId,
-    targetElementId: options.targetElementId ?? null,
     effectType: options.effectType,
     params: {
       ...createDefaultEffectParams(options.effectType),
@@ -194,104 +192,20 @@ function getOverlapDuration(
   return Math.max(0, Math.min(endA, endB) - Math.max(startA, startB));
 }
 
-function buildTrackIndexMap(tracks: TimelineTrack[]) {
-  return new Map(tracks.map((track, index) => [track.id, index] as const));
-}
-
-interface EffectVisualCandidate {
-  visual: ProjectElement & { type: "image" | "video" };
-  overlap: number;
-  trackDistance: number;
-  startDistance: number;
-}
-
-function getTrackDistance(
-  effectTrackId: string | undefined,
-  visualTrackId: string | undefined,
-  trackIndexById: Map<string, number>,
-) {
-  const effectIndex =
-    typeof effectTrackId === "string"
-      ? trackIndexById.get(effectTrackId)
-      : null;
-  const visualIndex =
-    typeof visualTrackId === "string"
-      ? trackIndexById.get(visualTrackId)
-      : null;
-  if (effectIndex == null || visualIndex == null) {
-    return Number.MAX_SAFE_INTEGER;
-  }
-  return Math.abs(effectIndex - visualIndex);
-}
-
-export function resolveEffectVisualTarget(
-  elements: ProjectElement[],
-  effectElement: ProjectElement,
-  timelineTracks: TimelineTrack[],
-) {
-  if (!isVisualEffectElement(effectElement)) {
-    return null;
-  }
-
-  const visuals = elements.filter(isVisualTargetElement);
-  const trackIndexById = buildTrackIndexMap(timelineTracks);
-  const candidates = visuals
-    .map((visual) => {
-      const overlap = getOverlapDuration(
-        effectElement.start,
-        effectElement.end,
-        visual.start,
-        visual.end,
-      );
-      if (overlap <= 0) {
-        return null;
-      }
-      return {
-        visual,
-        overlap,
-        trackDistance: getTrackDistance(
-          effectElement.trackId,
-          visual.trackId,
-          trackIndexById,
-        ),
-        startDistance: Math.abs(effectElement.start - visual.start),
-      };
-    })
-    .filter(
-      (candidate): candidate is EffectVisualCandidate => candidate !== null,
-    );
-
-  if (candidates.length === 0) {
-    return null;
-  }
-
-  candidates.sort((left, right) => {
-    if (left.trackDistance !== right.trackDistance) {
-      return left.trackDistance - right.trackDistance;
-    }
-    if (left.overlap !== right.overlap) {
-      return right.overlap - left.overlap;
-    }
-    if (left.startDistance !== right.startDistance) {
-      return left.startDistance - right.startDistance;
-    }
-    return left.visual.id.localeCompare(right.visual.id);
-  });
-
-  return candidates[0]?.visual ?? null;
-}
-
 export function getEffectElementsForVisual(
   elements: ProjectElement[],
   visualElement: ProjectElement,
-  timelineTracks: TimelineTrack[],
 ) {
   return elements
     .filter(isVisualEffectElement)
     .filter(
       (effect) =>
-        resolveEffectVisualTarget(elements, effect, timelineTracks)?.id ===
-        visualElement.id,
+        getOverlapDuration(
+          effect.start,
+          effect.end,
+          visualElement.start,
+          visualElement.end,
+        ) > 0,
     )
     .sort(
       (a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id),
@@ -300,34 +214,26 @@ export function getEffectElementsForVisual(
 
 export function getVisualIdsWithTimelineEffects(
   elements: ProjectElement[],
-  timelineTracks: TimelineTrack[],
 ) {
   const visualIds = new Set<string>();
-  for (const effect of elements) {
-    if (!isVisualEffectElement(effect)) {
-      continue;
-    }
-    const visual = resolveEffectVisualTarget(elements, effect, timelineTracks);
-    if (visual) {
+  const visuals = elements.filter(isVisualTargetElement);
+  const effects = elements.filter(isVisualEffectElement);
+  for (const visual of visuals) {
+    if (
+      effects.some(
+        (effect) =>
+          getOverlapDuration(
+            effect.start,
+            effect.end,
+            visual.start,
+            visual.end,
+          ) > 0,
+      )
+    ) {
       visualIds.add(visual.id);
     }
   }
   return visualIds;
-}
-
-export function getEffectElementsForTarget(
-  elements: ProjectElement[],
-  targetElementId: string,
-) {
-  return elements
-    .filter(
-      (element) =>
-        isVisualEffectElement(element) &&
-        element.targetElementId === targetElementId,
-    )
-    .sort(
-      (a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id),
-    );
 }
 
 export function getActiveEffectElementsAtTime(

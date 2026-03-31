@@ -30,7 +30,6 @@ import {
 import {
   cloneEffectClipForPaste,
   createVisualEffectElement,
-  isVisualEffectElement,
   isVisualTargetElement,
   type VisualEffectType,
 } from "../utils/effects";
@@ -137,18 +136,6 @@ function reorderTrackList(
 
 const MIN_TIMELINE_ELEMENT_DURATION = 0.2;
 const DEFAULT_EFFECT_CLIP_DURATION = 2;
-
-function getOverlapDuration(
-  leftStart: number,
-  leftEnd: number,
-  rightStart: number,
-  rightEnd: number,
-) {
-  return Math.max(
-    0,
-    Math.min(leftEnd, rightEnd) - Math.max(leftStart, rightStart),
-  );
-}
 
 export function useTimelineDnd({
   activeLibraryDragPayload,
@@ -673,7 +660,6 @@ export function useTimelineDnd({
             targetElement?.end ??
             Math.max(start + DEFAULT_EFFECT_CLIP_DURATION, start + 0.5),
           trackId: nextTrackId,
-          targetElementId: targetElement?.id ?? null,
         });
         applyProjectUpdate(
           (prev) => ({
@@ -893,7 +879,6 @@ export function useTimelineDnd({
                 snappedRange.start + 0.5,
               ),
             trackId: nextTrackId,
-            targetElementId: targetElement?.id ?? null,
           });
           nextSelectedId = nextElement.id;
           return {
@@ -968,7 +953,6 @@ export function useTimelineDnd({
         start: element.start,
         end: element.end,
         trackId: nextTrackId,
-        targetElementId: element.id,
       });
       applyProjectUpdate(
         (prev) => ({
@@ -1087,25 +1071,11 @@ export function useTimelineDnd({
       });
       applyProjectUpdate(
         (prev) => {
-          const removedVisualIds = new Set(
-            prev.elements
-              .filter(
-                (element) =>
-                  element.trackId === trackId && isVisualTargetElement(element),
-              )
-              .map((element) => element.id),
-          );
           return {
             ...prev,
-            elements: prev.elements
-              .filter((element) => element.trackId !== trackId)
-              .map((element) =>
-                isVisualEffectElement(element) &&
-                typeof element.targetElementId === "string" &&
-                removedVisualIds.has(element.targetElementId)
-                  ? { ...element, targetElementId: null }
-                  : element,
-              ),
+            elements: prev.elements.filter(
+              (element) => element.trackId !== trackId,
+            ),
             config: {
               ...prev.config,
               timelineTracks: (prev.config?.timelineTracks ?? []).filter(
@@ -1223,29 +1193,10 @@ export function useTimelineDnd({
   const removeSelectedElements = useCallback(async () => {
     if (!project) return;
     applyProjectUpdate(
-      (prev) => {
-        const removedVisualIds = new Set(
-          prev.elements
-            .filter(
-              (element) =>
-                selectedIds.includes(element.id) &&
-                isVisualTargetElement(element),
-            )
-            .map((element) => element.id),
-        );
-        return {
-          ...prev,
-          elements: prev.elements
-            .filter((el) => !selectedIds.includes(el.id))
-            .map((element) =>
-              isVisualEffectElement(element) &&
-              typeof element.targetElementId === "string" &&
-              removedVisualIds.has(element.targetElementId)
-                ? { ...element, targetElementId: null }
-                : element,
-            ),
-        };
-      },
+      (prev) => ({
+        ...prev,
+        elements: prev.elements.filter((el) => !selectedIds.includes(el.id)),
+      }),
       { history: "push" },
     );
     setSelectedIds([]);
@@ -1257,11 +1208,6 @@ export function useTimelineDnd({
     let didSplit = false;
     const newSelectedIds: string[] = [];
     const nextElements: ProjectElement[] = [];
-    const visualSplitMap = new Map<
-      string,
-      { left: ProjectElement; right: ProjectElement }
-    >();
-
     for (const el of project.elements) {
       const isSelected = selectedIds.includes(el.id);
       const canSplit =
@@ -1308,52 +1254,14 @@ export function useTimelineDnd({
         transitionStart: null,
       };
       left.transitionEnd = null;
-      if (isVisualTargetElement(el)) {
-        visualSplitMap.set(el.id, { left, right });
-      }
-
       nextElements.push(left, right);
       newSelectedIds.push(right.id);
     }
 
     if (didSplit) {
-      const retargetedElements = nextElements.map((element) => {
-        if (
-          !isVisualEffectElement(element) ||
-          typeof element.targetElementId !== "string"
-        ) {
-          return element;
-        }
-        const splitTargets = visualSplitMap.get(element.targetElementId);
-        if (!splitTargets) {
-          return element;
-        }
-        const leftOverlap = getOverlapDuration(
-          element.start,
-          element.end,
-          splitTargets.left.start,
-          splitTargets.left.end,
-        );
-        const rightOverlap = getOverlapDuration(
-          element.start,
-          element.end,
-          splitTargets.right.start,
-          splitTargets.right.end,
-        );
-        return {
-          ...element,
-          targetElementId:
-            rightOverlap > leftOverlap
-              ? splitTargets.right.id
-              : splitTargets.left.id,
-        };
+      applyProjectUpdate((prev) => ({ ...prev, elements: nextElements }), {
+        history: "push",
       });
-      applyProjectUpdate(
-        (prev) => ({ ...prev, elements: retargetedElements }),
-        {
-          history: "push",
-        },
-      );
       setSelectedIds(newSelectedIds);
     } else {
       alert(t("Playhead must be inside the selected clip to split."));

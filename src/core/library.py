@@ -409,6 +409,21 @@ def remove_project_asset(asset_id: str, project_data: dict[str, Any]) -> dict[st
             continue
         if element.get("url") == asset.get("path"):
             usage_count += 1
+    config = project_data.get("config")
+    if isinstance(config, dict):
+        ai_series_references = config.get("aiSeriesReferences")
+        if isinstance(ai_series_references, dict):
+            for key in ("sceneReferences", "characterReferences"):
+                reference_items = ai_series_references.get(key)
+                if not isinstance(reference_items, list):
+                    continue
+                for item in reference_items:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("assetId") == asset_id or item.get("path") == asset.get(
+                        "path"
+                    ):
+                        usage_count += 1
     if usage_count > 0:
         return {
             "success": False,

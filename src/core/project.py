@@ -141,6 +141,88 @@ def _ensure_project_asset(
     return element
 
 
+def _resolve_ai_reference_asset(
+    item: dict[str, Any],
+    assets_by_id: dict[str, dict[str, Any]],
+    assets_by_key: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    asset_id = item.get("assetId")
+    if isinstance(asset_id, str) and asset_id:
+        asset = assets_by_id.get(asset_id)
+        if isinstance(asset, dict) and asset.get("kind") == "image":
+            return asset
+    path = item.get("path")
+    if isinstance(path, str) and path.strip():
+        asset = assets_by_key.get(_normalize_asset_key(path))
+        if isinstance(asset, dict) and asset.get("kind") == "image":
+            return asset
+    return None
+
+
+def _normalize_ai_reference_list(
+    items: Any,
+    role: str,
+    assets_by_id: dict[str, dict[str, Any]],
+    assets_by_key: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if not isinstance(items, list):
+        return []
+    normalized: list[dict[str, Any]] = []
+    seen_asset_ids: set[str] = set()
+    for raw_item in items:
+        if not isinstance(raw_item, dict):
+            continue
+        asset = _resolve_ai_reference_asset(raw_item, assets_by_id, assets_by_key)
+        if not asset:
+            continue
+        asset_id = asset.get("id")
+        if not isinstance(asset_id, str) or not asset_id or asset_id in seen_asset_ids:
+            continue
+        next_item: dict[str, Any] = {
+            "assetId": asset_id,
+            "path": asset.get("path"),
+            "name": asset.get("name") or os.path.basename(str(asset.get("path", ""))),
+            "role": role,
+        }
+        if role == "character":
+            character_name = str(raw_item.get("characterName", "")).strip()
+            if character_name:
+                next_item["characterName"] = character_name
+        normalized.append(next_item)
+        seen_asset_ids.add(asset_id)
+    return normalized
+
+
+def _normalize_ai_series_references(
+    config: dict[str, Any],
+    assets_by_id: dict[str, dict[str, Any]],
+    assets_by_key: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    raw_value = config.get("aiSeriesReferences")
+    if not isinstance(raw_value, dict):
+        raw_value = {}
+    scene_references = _normalize_ai_reference_list(
+        raw_value.get("sceneReferences"),
+        "scene",
+        assets_by_id,
+        assets_by_key,
+    )
+    character_references = _normalize_ai_reference_list(
+        raw_value.get("characterReferences"),
+        "character",
+        assets_by_id,
+        assets_by_key,
+    )
+    return {
+        "sceneReferencesEnabled": raw_value.get("sceneReferencesEnabled", False)
+        is True,
+        "characterReferencesEnabled": raw_value.get("characterReferencesEnabled", False)
+        is True,
+        "sceneReferences": scene_references,
+        "characterReferences": character_references,
+    }
+
+
 def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
     config = data.get("config")
     if not isinstance(config, dict):
@@ -169,6 +251,7 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
     raw_assets = data.get("assets")
     assets: list[dict[str, Any]] = []
     assets_by_key: dict[str, dict[str, Any]] = {}
+    assets_by_id: dict[str, dict[str, Any]] = {}
     if isinstance(raw_assets, list):
         for raw_asset in raw_assets:
             if not isinstance(raw_asset, dict):
@@ -187,10 +270,10 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
             asset = {**raw_asset, "path": path.strip()}
             assets.append(asset)
             assets_by_key[_normalize_asset_key(asset["path"])] = asset
+            assets_by_id[asset_id] = asset
 
     elements_data = data.get("elements", [])
     validated_elements: list[dict[str, Any]] = []
-    visual_ids: set[str] = set()
     kind_to_track_id: dict[str, str] = {}
 
     for el in elements_data:
@@ -199,21 +282,24 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
         element = el_obj.model_dump(exclude_none=True)
         if element.get("type") in {"image", "video", "audio"}:
             element = _ensure_project_asset(assets, assets_by_key, element)
-        if element.get("type") in {"image", "video"}:
-            visual_ids.add(str(element.get("id")))
+            asset_id = element.get("assetId")
+            asset_path = element.get("url")
+            if isinstance(asset_id, str) and asset_id:
+                asset = next(
+                    (
+                        item
+                        for item in assets
+                        if isinstance(item, dict) and item.get("id") == asset_id
+                    ),
+                    None,
+                )
+                if isinstance(asset, dict):
+                    assets_by_id[asset_id] = asset
+            if isinstance(asset_path, str) and asset_path.strip():
+                asset = assets_by_key.get(_normalize_asset_key(asset_path))
+                if isinstance(asset, dict) and isinstance(asset.get("id"), str):
+                    assets_by_id[str(asset["id"])] = asset
         validated_elements.append(element)
-
-    for element in validated_elements:
-        if (
-            element.get("type") == "effect"
-            and element.get("subType") == "visual-effect"
-        ):
-            target_element_id = element.get("targetElementId")
-            if (
-                not isinstance(target_element_id, str)
-                or target_element_id not in visual_ids
-            ):
-                element["targetElementId"] = None
 
     for element in validated_elements:
         kind = _element_track_kind(element)
@@ -312,6 +398,11 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     next_config = {**config, "timelineTracks": normalized_tracks}
+    next_config["aiSeriesReferences"] = _normalize_ai_series_references(
+        next_config,
+        assets_by_id,
+        assets_by_key,
+    )
     return {
         **data,
         "assets": assets,

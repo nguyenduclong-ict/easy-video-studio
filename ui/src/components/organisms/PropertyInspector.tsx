@@ -195,6 +195,11 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     { label: t("Center"), value: "center" },
     { label: t("Right"), value: "right" },
   ];
+  const captionPositionOptions = [
+    { label: t("Top"), value: "top" },
+    { label: t("Center"), value: "center" },
+    { label: t("Bottom"), value: "bottom" },
+  ];
   const fontStyleOptions = [
     { label: t("Normal"), value: "normal" },
     { label: t("Italic"), value: "italic" },
@@ -284,6 +289,16 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedElements,
     (element) => element.style?.textAlign ?? "center",
     "center",
+  );
+  const sharedCaptionPosition = getSharedValue(
+    selectedElements,
+    (element) =>
+      element.style?.position === "top" ||
+      element.style?.position === "center" ||
+      element.style?.position === "bottom"
+        ? element.style.position
+        : "bottom",
+    "bottom",
   );
   const sharedCaptionBackgroundMode = getSharedValue(
     selectedElements,
@@ -398,7 +413,6 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     ? getEffectElementsForVisual(
         project?.elements ?? [],
         activeVisualElement,
-        project?.config?.timelineTracks ?? [],
       )
     : [];
 
@@ -519,6 +533,13 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
   function updateCaptionStyle(style: Partial<ElementStyle>) {
     onBulkUpdate({ style } as Partial<ProjectElement>);
+  }
+
+  function updateCaptionPosition(position: "top" | "center" | "bottom") {
+    updateCaptionStyle({
+      position,
+      layout: undefined,
+    });
   }
 
   function updateActiveEffectParam(key: string, nextValue: string) {
@@ -855,6 +876,24 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                         />
                       </div>
                     ) : null}
+
+                    <PropertySection>
+                      <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                        {t("Layout")}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Select
+                          label={t("Caption position")}
+                          value={sharedCaptionPosition}
+                          onChange={(e) =>
+                            updateCaptionPosition(
+                              e.target.value as "top" | "center" | "bottom",
+                            )
+                          }
+                          options={captionPositionOptions}
+                        />
+                      </div>
+                    </PropertySection>
 
                     <PropertySection>
                       <div className="mb-2 text-[8px] font-bold uppercase tracking-[0.18em] text-slate-500">

@@ -91,13 +91,13 @@ const TimelineToolbar: React.FC<TimelineToolbarProps> = ({
           />
         ) : null}
         <IconButton
-          icon={TrimLeftToolbarIcon}
+          icon={TrimRightToolbarIcon}
           title={t("Trim left")}
           onClick={onTrimLeft}
           disabled={!canTrimSelected}
         />
         <IconButton
-          icon={TrimRightToolbarIcon}
+          icon={TrimLeftToolbarIcon}
           title={t("Trim right")}
           onClick={onTrimRight}
           disabled={!canTrimSelected}

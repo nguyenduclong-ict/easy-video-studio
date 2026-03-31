@@ -7,6 +7,7 @@ interface TrackContextMenuProps {
   y: number;
   kind: TrackKind;
   onAddCaption: () => void;
+  onPasteSrt: () => void;
   onImportSrt: () => void;
   onDeleteTrack: () => void;
 }
@@ -16,6 +17,7 @@ const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
   y,
   kind,
   onAddCaption,
+  onPasteSrt,
   onImportSrt,
   onDeleteTrack,
 }) => {
@@ -33,6 +35,14 @@ const TrackContextMenu: React.FC<TrackContextMenuProps> = ({
               onClick={onAddCaption}
             >
               {t("Add caption here")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              className="track-context-menu__action"
+              onClick={onPasteSrt}
+            >
+              {t("Paste SRT")}
             </Button>
             <Button
               variant="ghost"

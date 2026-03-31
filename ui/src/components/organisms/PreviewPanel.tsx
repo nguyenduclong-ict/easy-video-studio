@@ -34,7 +34,7 @@ function getCaptionPosition(position: ElementStyle["position"]) {
   switch (position) {
     case "top":
       return {
-        flexDirection: "column",
+        paddingTop: "33.333%",
         justifyContent: "flex-start",
         alignItems: "center",
       } as const;
@@ -44,15 +44,14 @@ function getCaptionPosition(position: ElementStyle["position"]) {
       return { justifyContent: "center", alignItems: "flex-end" } as const;
     case "center":
       return {
-        flexDirection: "column",
         justifyContent: "center",
         alignItems: "center",
       } as const;
     case "bottom":
     default:
       return {
-        flexDirection: "column",
-        justifyContent: "flex-end",
+        paddingTop: "66.667%",
+        justifyContent: "flex-start",
         alignItems: "center",
       } as const;
   }
@@ -368,7 +367,7 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     : 1;
   const activeVisualEffects = activeVisual
     ? getActiveEffectElementsAtTime(
-        getEffectElementsForVisual(elements, activeVisual, timelineTracks),
+        getEffectElementsForVisual(elements, activeVisual),
         previewTime,
       )
     : [];

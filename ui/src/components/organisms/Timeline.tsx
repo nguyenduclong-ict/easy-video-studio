@@ -557,8 +557,8 @@ const Timeline: React.FC<TimelineProps> = ({
     return grouped;
   }, [displayElements, timelineTracks]);
   const visualsWithEffects = useMemo(() => {
-    return getVisualIdsWithTimelineEffects(displayElements, timelineTracks);
-  }, [displayElements, timelineTracks]);
+    return getVisualIdsWithTimelineEffects(displayElements);
+  }, [displayElements]);
   const thumbnailSrcById = useMemo(() => {
     const next = new Map<string, string>();
     for (const element of displayElements) {

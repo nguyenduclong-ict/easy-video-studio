@@ -68,6 +68,7 @@ class GoogleAIProvider(BaseLLMProvider):
         prompt: str,
         size: str,
         quality: str,
+        reference_images: list[dict[str, Any]] | None = None,
     ) -> bytes:
         raise NotImplementedError(
             "Google AI provider does not support image generation in this app"

@@ -3,6 +3,7 @@ import { create } from "zustand";
 export type LeftSidebarTab =
   | "gallery"
   | "assets"
+  | "caption"
   | "effects"
   | "transitions"
   | "script";

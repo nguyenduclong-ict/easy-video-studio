@@ -88,7 +88,6 @@ class Element(BaseModel):
     transitionDuration: Optional[float] = None
     transitionStart: Optional[TransitionConfig] = None
     transitionEnd: Optional[TransitionConfig] = None
-    targetElementId: Optional[str] = None
     effectType: Optional[VisualEffectType] = None
     params: Optional[Dict[str, Any]] = None
 

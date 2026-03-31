@@ -83,6 +83,8 @@ class Api:
         self._media_server = media_server
         self._image_jobs: dict[str, dict] = {}
         self._image_jobs_lock = threading.Lock()
+        self._reference_image_jobs: dict[str, dict] = {}
+        self._reference_image_jobs_lock = threading.Lock()
         self._stt_jobs: dict[str, dict] = {}
         self._stt_jobs_lock = threading.Lock()
         self._tts_jobs: dict[str, dict] = {}
@@ -122,6 +124,9 @@ class Api:
             return
 
     def _emit_image_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _emit_reference_image_event(self, event_name: str, payload: dict) -> None:
         self._emit_frontend_event(event_name, payload)
 
     def _emit_stt_event(self, event_name: str, payload: dict) -> None:
@@ -441,8 +446,10 @@ class Api:
                         work_item = {
                             "index": item["index"],
                             "itemId": item_id,
+                            "attempt": int(item.get("attempt", 0)),
                             "summary": item["summary"],
                             "tempDir": job.get("tempDir"),
+                            "imageReferences": job.get("imageReferences", []),
                         }
                         break
                 if work_item is None:
@@ -460,6 +467,7 @@ class Api:
                         index=int(work_item["index"]),
                         aspect_ratio=aspect_ratio,
                         temp_dir=str(work_item["tempDir"]),
+                        image_references=work_item["imageReferences"],
                     )
                     self._allow_media_path(suggestion.get("url"))
                     self._allow_media_path(suggestion.get("thumbnailUrl"))
@@ -471,7 +479,12 @@ class Api:
                         item = job["items"].get(item_id)
                         if not item:
                             return
-                        if item.get("cancelRequested") or job.get("cancelled"):
+                        if int(item.get("attempt", 0)) != int(
+                            work_item.get("attempt", 0)
+                        ):
+                            event_name = None
+                            event_payload = None
+                        elif item.get("cancelRequested") or job.get("cancelled"):
                             item["state"] = "cancelled"
                             event_name = "image-item-cancelled"
                             event_payload = {"jobId": job_id, "itemId": item_id}
@@ -484,7 +497,8 @@ class Api:
                                 "itemId": item_id,
                                 "error": str(exc),
                             }
-                    self._emit_image_event(event_name, event_payload)
+                    if event_name is not None and event_payload is not None:
+                        self._emit_image_event(event_name, event_payload)
                     continue
 
                 delete_paths: list[str] = []
@@ -509,6 +523,19 @@ class Api:
                         item = job["items"].get(item_id)
                     if item is None:
                         pass
+                    elif int(item.get("attempt", 0)) != int(
+                        work_item.get("attempt", 0)
+                    ):
+                        delete_paths.extend(
+                            [
+                                path
+                                for path in (
+                                    suggestion.get("url"),
+                                    suggestion.get("thumbnailUrl"),
+                                )
+                                if isinstance(path, str)
+                            ]
+                        )
                     elif item.get("cancelRequested") or job_cancelled:
                         item["state"] = "cancelled"
                         delete_paths.extend(
@@ -609,6 +636,7 @@ class Api:
                     "index": index,
                     "summary": item,
                     "state": "queued",
+                    "attempt": 0,
                     "cancelRequested": False,
                     "error": None,
                     "suggestion": None,
@@ -643,6 +671,120 @@ class Api:
         for worker in workers:
             worker.join()
         self._finalize_image_job(job_id)
+
+    def _finalize_reference_image_job(
+        self,
+        job_id: str,
+        event_name: str,
+        payload: dict | None = None,
+    ) -> None:
+        temp_dir: str | None = None
+        with self._reference_image_jobs_lock:
+            job = self._reference_image_jobs.pop(job_id, None)
+            if isinstance(job, dict):
+                raw_temp_dir = job.get("tempDir")
+                if isinstance(raw_temp_dir, str) and raw_temp_dir.strip():
+                    temp_dir = raw_temp_dir
+        self._emit_reference_image_event(
+            event_name,
+            {"jobId": job_id, **(payload or {})},
+        )
+        if temp_dir:
+            ai_search.cleanup_temp_dirs([temp_dir])
+
+    def _run_reference_image_generation_job(
+        self,
+        job_id: str,
+        role: str,
+        prompt_text: str,
+        project_data: dict,
+        aspect_ratio: str | None,
+    ) -> None:
+        temp_dir = ai_search.create_image_temp_dir()
+        with self._reference_image_jobs_lock:
+            job = self._reference_image_jobs.get(job_id)
+            if not job:
+                ai_search.cleanup_temp_dirs([temp_dir])
+                return
+            job["status"] = "generating"
+            job["tempDir"] = temp_dir
+        self._emit_reference_image_event(
+            "reference-image-job-progress",
+            {
+                "jobId": job_id,
+                "role": role,
+                "stage": "generating",
+                "message": "Generating reference image...",
+            },
+        )
+        try:
+            summary_item = {
+                "id": f"reference-{role}-{job_id}",
+                "description": prompt_text,
+                "suggestedStart": 0,
+                "suggestedEnd": 5,
+            }
+            suggestion = ai_search.generate_image_suggestion(
+                summary_item=summary_item,
+                index=0,
+                aspect_ratio=aspect_ratio,
+                temp_dir=temp_dir,
+            )
+            with self._reference_image_jobs_lock:
+                job = self._reference_image_jobs.get(job_id)
+                if not job or job.get("cancelled"):
+                    self._finalize_reference_image_job(
+                        job_id,
+                        "reference-image-job-cancelled",
+                        {"role": role},
+                    )
+                    return
+            raw_path = suggestion.get("url")
+            if not isinstance(raw_path, str) or not os.path.isfile(raw_path):
+                self._finalize_reference_image_job(
+                    job_id,
+                    "reference-image-job-failed",
+                    {
+                        "role": role,
+                        "error": "Generated reference image file not found",
+                    },
+                )
+                return
+            import_result = library.ensure_project_asset_from_path(
+                project_data,
+                raw_path,
+                source_key=f"ai:reference:{role}:{raw_path}",
+                name=suggestion.get("title") or os.path.basename(raw_path),
+                kind="image",
+            )
+            if not import_result.get("success"):
+                self._finalize_reference_image_job(
+                    job_id,
+                    "reference-image-job-failed",
+                    {
+                        "role": role,
+                        "error": import_result.get(
+                            "error", "Could not import generated reference image"
+                        ),
+                    },
+                )
+                return
+            asset = import_result.get("data")
+            if isinstance(asset, dict):
+                asset_path = asset.get("path")
+                if isinstance(asset_path, str):
+                    self._allow_media_path(asset_path)
+            self._finalize_reference_image_job(
+                job_id,
+                "reference-image-job-completed",
+                {"role": role, "asset": asset, "prompt": prompt_text},
+            )
+        except Exception as exc:
+            self._finalize_reference_image_job(
+                job_id,
+                "reference-image-job-failed",
+                {"role": role, "error": str(exc)},
+            )
 
     def _get_windows_scale_factor(self) -> float:
         if sys.platform != "win32":
@@ -995,6 +1137,12 @@ class Api:
             return subtitles.parse_srt_file(path)
         return {"success": False, "error": "Invalid file selection"}
 
+    def parse_srt_text(self, srt_text: str):
+        try:
+            return subtitles.parse_srt_text(srt_text)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def export_srt(self, captions_json: str):
         try:
             captions = json.loads(captions_json)
@@ -1303,10 +1451,18 @@ class Api:
         output_language: str | None = None,
         additional_description: str | None = None,
         parallelism: int = 2,
+        image_references_json: str | None = None,
     ):
         try:
             if not prompt_text.strip():
                 return {"success": False, "error": "Prompt is empty"}
+            parsed_image_references = []
+            if isinstance(image_references_json, str) and image_references_json.strip():
+                raw_image_references = json.loads(image_references_json)
+                if isinstance(raw_image_references, list):
+                    parsed_image_references = [
+                        item for item in raw_image_references if isinstance(item, dict)
+                    ]
             job_id = f"image-job-{os.urandom(6).hex()}"
             with self._image_jobs_lock:
                 self._image_jobs[job_id] = {
@@ -1318,6 +1474,7 @@ class Api:
                     "outputLanguage": output_language,
                     "additionalDescription": additional_description,
                     "parallelism": max(1, int(parallelism or 1)),
+                    "imageReferences": parsed_image_references,
                     "activeWorkers": 0,
                     "items": {},
                     "order": [],
@@ -1346,17 +1503,20 @@ class Api:
     def cancel_image_generation(self, job_id: str):
         try:
             events: list[tuple[str, dict]] = []
+            should_emit_job_cancelled = False
             with self._image_jobs_lock:
                 job = self._image_jobs.get(job_id)
                 if not job:
                     return {"success": True}
                 job["cancelled"] = True
+                job["status"] = "cancelled"
+                should_emit_job_cancelled = True
                 for item_id in job.get("order", []):
                     item = job["items"].get(item_id)
                     if not item:
                         continue
                     item["cancelRequested"] = True
-                    if item.get("state") == "queued":
+                    if item.get("state") in {"queued", "generating"}:
                         item["state"] = "cancelled"
                         events.append(
                             (
@@ -1366,6 +1526,70 @@ class Api:
                         )
             for event_name, payload in events:
                 self._emit_image_event(event_name, payload)
+            if should_emit_job_cancelled:
+                self._emit_image_event("image-job-cancelled", {"jobId": job_id})
+            return {"success": True}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def start_reference_image_generation(
+        self,
+        role: str,
+        prompt: str,
+        project_json: str,
+        aspect_ratio: str | None = None,
+    ):
+        try:
+            normalized_role = str(role).strip()
+            if normalized_role not in {"scene", "character"}:
+                return {"success": False, "error": "Invalid reference role"}
+            prompt_text = str(prompt or "").strip()
+            if not prompt_text:
+                return {"success": False, "error": "Prompt is empty"}
+            project_data = json.loads(project_json)
+            if not isinstance(project_data, dict):
+                return {"success": False, "error": "Invalid project payload"}
+            job_id = f"reference-image-job-{os.urandom(6).hex()}"
+            with self._reference_image_jobs_lock:
+                self._reference_image_jobs[job_id] = {
+                    "role": normalized_role,
+                    "prompt": prompt_text,
+                    "cancelled": False,
+                    "status": "queued",
+                    "tempDir": None,
+                }
+            self._emit_reference_image_event(
+                "reference-image-job-started",
+                {"jobId": job_id, "role": normalized_role, "prompt": prompt_text},
+            )
+            worker = threading.Thread(
+                target=self._run_reference_image_generation_job,
+                args=(job_id, normalized_role, prompt_text, project_data, aspect_ratio),
+                daemon=True,
+            )
+            worker.start()
+            return {"success": True, "jobId": job_id}
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def cancel_reference_image_generation(self, job_id: str):
+        try:
+            should_emit = False
+            role = None
+            with self._reference_image_jobs_lock:
+                job = self._reference_image_jobs.get(job_id)
+                if not job:
+                    return {"success": True}
+                job["cancelled"] = True
+                role = job.get("role")
+                if job.get("status") == "queued":
+                    should_emit = True
+            if should_emit:
+                self._finalize_reference_image_job(
+                    job_id,
+                    "reference-image-job-cancelled",
+                    {"role": role},
+                )
             return {"success": True}
         except Exception as exc:
             return {"success": False, "error": str(exc)}
@@ -1382,7 +1606,9 @@ class Api:
                 if not item:
                     return {"success": True}
                 item["cancelRequested"] = True
-                if item.get("state") == "queued":
+                if item.get("state") == "generating":
+                    item["attempt"] = int(item.get("attempt", 0)) + 1
+                if item.get("state") in {"queued", "generating"}:
                     item["state"] = "cancelled"
                     event_name = "image-item-cancelled"
                     event_payload = {"jobId": job_id, "itemId": item_id}
@@ -1417,6 +1643,7 @@ class Api:
                         ]
                     )
                 item["state"] = "queued"
+                item["attempt"] = int(item.get("attempt", 0)) + 1
                 item["cancelRequested"] = False
                 item["error"] = None
                 item["suggestion"] = None

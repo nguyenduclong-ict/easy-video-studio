@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+from contextlib import ExitStack
 from typing import Any, Literal, cast
 from urllib import error, request
 
@@ -10,12 +11,21 @@ from openai import OpenAI
 from src.api.providers.base import BaseLLMProvider
 
 ImageQuality = Literal["auto", "hd", "high", "low", "medium", "standard"]
+ImageEditQuality = Literal["auto", "high", "low", "medium", "standard"]
 ImageSize = Literal[
     "1024x1024",
     "1024x1536",
     "1024x1792",
     "1536x1024",
     "1792x1024",
+    "256x256",
+    "512x512",
+    "auto",
+]
+ImageEditSize = Literal[
+    "1024x1024",
+    "1024x1536",
+    "1536x1024",
     "256x256",
     "512x512",
     "auto",
@@ -45,6 +55,8 @@ class OpenAIProvider(BaseLLMProvider):
             "/v1/chat/completions",
             "/images/generations",
             "/v1/images/generations",
+            "/images/edits",
+            "/v1/images/edits",
         ):
             if normalized.endswith(suffix):
                 normalized = normalized[: -len(suffix)]
@@ -64,6 +76,14 @@ class OpenAIProvider(BaseLLMProvider):
         if getattr(image_data, "b64_json", None):
             return base64.b64decode(image_data.b64_json)
         raise ValueError("No valid image payload found in response")
+
+    @staticmethod
+    def _normalize_edit_size(size: str) -> ImageEditSize:
+        if size == "1024x1792":
+            return cast(ImageEditSize, "1024x1536")
+        if size == "1792x1024":
+            return cast(ImageEditSize, "1536x1024")
+        return cast(ImageEditSize, size)
 
     def _send_request(
         self,
@@ -131,15 +151,35 @@ class OpenAIProvider(BaseLLMProvider):
         prompt: str,
         size: str,
         quality: str,
+        reference_images: list[dict[str, Any]] | None = None,
     ) -> bytes:
         client = OpenAI(
             base_url=self._normalize_base_url(provider_config.get("endpoint")),
             api_key=self.pick_api_key(provider_config.get("apiKeys", "")),
         )
-        response = client.images.generate(
-            model=provider_config["model"],
-            prompt=prompt,
-            size=cast(ImageSize, size),
-            quality=cast(ImageQuality, quality),
-        )
+        valid_reference_images = [
+            item
+            for item in (reference_images or [])
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        ]
+        if valid_reference_images:
+            with ExitStack() as stack:
+                opened_images: list[Any] = [
+                    stack.enter_context(open(item["path"], "rb"))
+                    for item in valid_reference_images
+                ]
+                response = client.images.edit(
+                    model=provider_config["model"],
+                    image=opened_images,
+                    prompt=prompt,
+                    size=self._normalize_edit_size(size),
+                    quality=cast(ImageEditQuality, quality),
+                )
+        else:
+            response = client.images.generate(
+                model=provider_config["model"],
+                prompt=prompt,
+                size=cast(ImageSize, size),
+                quality=cast(ImageQuality, quality),
+            )
         return self._extract_image_bytes(response)

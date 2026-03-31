@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Clapperboard,
   FolderPlus,
+  Import,
   Image as ImageIcon,
   Library,
   Music2,
@@ -11,6 +12,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { pyApi } from "../../api";
+import { generateId } from "../../constants";
 import { ConfirmDialog, ModalFrame, TabButton } from "../atoms";
 import {
   LibraryAssetCard,
@@ -20,6 +22,7 @@ import {
 } from "../molecules";
 import type { LeftSidebarTab } from "../../stores/shellUiStore";
 import type { ProjectAsset } from "../../types";
+import { createDefaultCaptionStyle } from "../../utils/captions";
 import { EFFECT_PRESETS, TRANSITION_PRESETS } from "../../utils/editorPresets";
 import { extractFilePaths } from "../../utils/dragFiles";
 import { toMediaSrc } from "../../utils/media";
@@ -77,6 +80,7 @@ const SIDEBAR_TABS: Array<{
 }> = [
   { id: "assets", icon: Clapperboard, label: "Assets" },
   { id: "script", icon: ScrollText, label: "Script" },
+  { id: "caption", icon: Import, label: "Caption" },
   { id: "effects", icon: Sparkles, label: "Effects" },
   { id: "transitions", icon: Wand2, label: "Transitions" },
   { id: "gallery", icon: Library, label: "Gallery" },
@@ -134,6 +138,12 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   const { t } = useI18n();
   const project = useProjectSessionStore((state) => state.project);
   const setProject = useProjectSessionStore((state) => state.setProject);
+  const applyProjectUpdate = useProjectSessionStore(
+    (state) => state.applyProjectUpdate,
+  );
+  const generateTrackId = useProjectSessionStore(
+    (state) => state.generateTrackId,
+  );
   const leftSidebarTab = useShellUiStore((state) => state.leftSidebarTab);
   const setLeftSidebarTab = useShellUiStore((state) => state.setLeftSidebarTab);
   const assetsFilter = useShellUiStore((state) => state.assetsFilter);
@@ -168,6 +178,13 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
   );
   const [assetContextMenu, setAssetContextMenu] =
     useState<AssetContextMenuState | null>(null);
+  const [captionSrtDraft, setCaptionSrtDraft] = useState("");
+  const [captionImportError, setCaptionImportError] = useState<string | null>(
+    null,
+  );
+  const [isCaptionDropActive, setIsCaptionDropActive] = useState(false);
+  const [isImportingCaptions, setIsImportingCaptions] = useState(false);
+  const captionFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -343,6 +360,104 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
     setLeftSidebarTab("gallery");
     setAssetContextMenu(null);
   }
+
+  const loadCaptionFile = useCallback(
+    async (file: File) => {
+      const lowerName = file.name.toLowerCase();
+      const isSrt =
+        file.type === "application/x-subrip" ||
+        file.type === "text/plain" ||
+        lowerName.endsWith(".srt");
+      if (!isSrt) {
+        setCaptionImportError(t("Please choose an .srt file."));
+        return;
+      }
+      const content = await file.text();
+      setCaptionSrtDraft(content);
+      setCaptionImportError(null);
+    },
+    [t],
+  );
+
+  const handlePickCaptionFile = useCallback(() => {
+    captionFileInputRef.current?.click();
+  }, []);
+
+  const handleCaptionFileInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const input = e.currentTarget;
+      const file = input.files?.[0];
+      if (!file) {
+        return;
+      }
+      await loadCaptionFile(file);
+      input.value = "";
+    },
+    [loadCaptionFile],
+  );
+
+  const handleDropCaptionFile = useCallback(
+    async (e: React.DragEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsCaptionDropActive(false);
+      const file = Array.from(e.dataTransfer.files ?? [])[0];
+      if (!file) {
+        return;
+      }
+      await loadCaptionFile(file);
+    },
+    [loadCaptionFile],
+  );
+
+  const handleImportCaptionSrt = useCallback(async () => {
+    if (!project || !applyProjectUpdate || !generateTrackId) {
+      return;
+    }
+
+    setIsImportingCaptions(true);
+    setCaptionImportError(null);
+    try {
+      const result = await pyApi.parseSrtText(captionSrtDraft);
+      if (!result.success || !result.segments?.length) {
+        setCaptionImportError(
+          result.error ?? t("Could not parse the SRT content."),
+        );
+        return;
+      }
+      const segments = result.segments;
+
+      const trackId = generateTrackId();
+      applyProjectUpdate(
+        (prev) => ({
+          ...prev,
+          elements: [
+            ...prev.elements,
+            ...segments.map((segment) => ({
+              id: generateId("caption"),
+              type: "caption" as const,
+              name: segment.text,
+              start: segment.start,
+              end: segment.end,
+              text: segment.text,
+              trackId,
+              style: createDefaultCaptionStyle(),
+            })),
+          ],
+          config: {
+            ...(prev.config ?? {}),
+            timelineTracks: [
+              ...(prev.config?.timelineTracks ?? []),
+              { id: trackId, kind: "caption" as const, enabled: true },
+            ],
+          },
+        }),
+        { history: "push" },
+      );
+    } finally {
+      setIsImportingCaptions(false);
+    }
+  }, [applyProjectUpdate, captionSrtDraft, generateTrackId, project, t]);
 
   const openPreview = useCallback(
     (kind: MediaKind, name: string, path: string | undefined) => {
@@ -623,6 +738,86 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 setProject?.((prev) => (prev ? { ...prev, script } : null))
               }
             />
+          </div>
+        </div>
+      );
+      break;
+    case "caption":
+      activeTabContent = (
+        <div className="h-full flex flex-col">
+          <div className="scrollbar flex-1 overflow-y-auto p-3 flex flex-col gap-3">
+            <input
+              ref={captionFileInputRef}
+              type="file"
+              accept=".srt,text/plain"
+              className="hidden"
+              onChange={(e) => void handleCaptionFileInputChange(e)}
+            />
+            <div className="rounded-2xl border border-slate-700/80 bg-slate-900/70 p-3 flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <p className="text-sm font-semibold text-slate-100">
+                  {t("Import captions from SRT")}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {t("Choose an SRT file or drag it here.")}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={`rounded-2xl border border-dashed px-4 py-6 text-center text-sm transition ${
+                  isCaptionDropActive
+                    ? "border-pink-500 bg-pink-500/10 text-pink-100"
+                    : "border-slate-700 bg-slate-950/70 text-slate-400"
+                }`}
+                onClick={handlePickCaptionFile}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsCaptionDropActive(true);
+                }}
+                onDragLeave={(e) => {
+                  if (
+                    e.currentTarget.contains(e.relatedTarget as Node | null)
+                  ) {
+                    return;
+                  }
+                  setIsCaptionDropActive(false);
+                }}
+                onDrop={(e) => void handleDropCaptionFile(e)}
+              >
+                {t("Choose SRT file or drag it here")}
+              </button>
+              <label className="flex flex-col gap-2">
+                <span className="text-xs font-medium uppercase tracking-[0.12em] text-slate-400">
+                  {t("SRT content")}
+                </span>
+                <textarea
+                  value={captionSrtDraft}
+                  onChange={(e) => {
+                    setCaptionSrtDraft(e.target.value);
+                    setCaptionImportError(null);
+                  }}
+                  placeholder={t("Paste SRT content here...")}
+                  className="min-h-[320px] w-full rounded-2xl border border-slate-700 bg-slate-950/80 px-3 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 focus:border-pink-500/60"
+                />
+              </label>
+              {captionImportError ? (
+                <p className="text-sm text-rose-300">{captionImportError}</p>
+              ) : null}
+              <button
+                type="button"
+                disabled={
+                  isImportingCaptions ||
+                  !captionSrtDraft.trim() ||
+                  !project ||
+                  !applyProjectUpdate ||
+                  !generateTrackId
+                }
+                onClick={() => void handleImportCaptionSrt()}
+                className="rounded-xl bg-pink-500 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-pink-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+              >
+                {isImportingCaptions ? t("Importing...") : t("Import")}
+              </button>
+            </div>
           </div>
         </div>
       );
