@@ -4,7 +4,22 @@ import { pyApi } from "../../api";
 import { generateId } from "../../constants";
 import { useI18n } from "../../i18n";
 import type { Project, ProjectAsset, ProjectElement } from "../../types";
+import {
+  translateBackendEventError,
+  translateBackendEventMessage,
+} from "../../utils/backendEvents";
 import { pickEmptyTrackForKind } from "./shared";
+
+const EXTRACT_STAGE_MESSAGES: Record<string, string> = {
+  starting: "Preparing script extraction...",
+  "extracting-audio": "Extracting audio from the selected video...",
+  transcribing: "Transcribing speech...",
+};
+
+const VOICE_STAGE_MESSAGES: Record<string, string> = {
+  starting: "Preparing voice-over generation...",
+  generating: "Generating voice-over file...",
+};
 
 interface UseBackgroundAudioJobsOptions {
   applyProjectUpdate: (updater: (prev: Project) => Project) => void;
@@ -63,8 +78,11 @@ export function useBackgroundAudioJobs({
       }
       setIsExtractRunning(true);
       setExtractStatusMessage(
-        String(
-          detail.message ?? t("Extracting script from the selected file..."),
+        translateBackendEventMessage(
+          detail,
+          t,
+          "Extracting script from the selected file...",
+          EXTRACT_STAGE_MESSAGES,
         ),
       );
       setAiTaskError(null);
@@ -105,8 +123,10 @@ export function useBackgroundAudioJobs({
       }
       resetExtractState();
       setAiTaskError(
-        String(
-          detail.error ?? t("Could not extract script from the selected file."),
+        translateBackendEventError(
+          detail,
+          t,
+          "Could not extract script from the selected file.",
         ),
       );
     }
@@ -156,7 +176,12 @@ export function useBackgroundAudioJobs({
       }
       setIsVoiceGenerating(true);
       setVoiceStatusMessage(
-        String(detail.message ?? t("Generating voice-over file...")),
+        translateBackendEventMessage(
+          detail,
+          t,
+          "Generating voice-over file...",
+          VOICE_STAGE_MESSAGES,
+        ),
       );
       setAiTaskError(null);
     }
@@ -235,9 +260,10 @@ export function useBackgroundAudioJobs({
       }
       resetVoiceState();
       setAiTaskError(
-        String(
-          detail.error ??
-            t("Could not generate voice-over from the current script."),
+        translateBackendEventError(
+          detail,
+          t,
+          "Could not generate voice-over from the current script.",
         ),
       );
     }

@@ -1,5 +1,5 @@
-import os
 import asyncio
+import os
 import uuid
 
 import edge_tts
@@ -9,6 +9,15 @@ from src.core.env import TEMP_DIR
 
 
 _VOICE_CACHE: list[dict] | None = None
+
+
+def _build_progress_payload(stage: str, message_key: str) -> dict[str, str]:
+    return {
+        "type": "progress",
+        "stage": stage,
+        "message": message_key,
+        "messageKey": message_key,
+    }
 
 
 def _run_async(coro):
@@ -120,18 +129,10 @@ def run_voice_generation_job(
 ) -> None:
     try:
         result_queue.put(
-            {
-                "type": "progress",
-                "stage": "starting",
-                "message": "Đang chuẩn bị tạo giọng đọc...",
-            }
+            _build_progress_payload("starting", "Preparing voice-over generation...")
         )
         result_queue.put(
-            {
-                "type": "progress",
-                "stage": "generating",
-                "message": "Đang tạo file giọng đọc...",
-            }
+            _build_progress_payload("generating", "Generating voice-over file...")
         )
         result = generate_speech(text, voice, speed, pitch, output_dir)
         result_queue.put({"type": "result", "result": result})

@@ -2,8 +2,6 @@ export { default as BlockingOverlay } from "./app/BlockingOverlay";
 export { default as MenuActionItem } from "./app-header/MenuActionItem";
 export { default as ProjectMenuButton } from "./app-header/ProjectMenuButton";
 export { default as PromptSection } from "./ai-studio/PromptSection";
-export { default as ReviewToolbar } from "./ai-studio/ReviewToolbar";
-export { default as SuggestionCard } from "./ai-studio/SuggestionCard";
 export { default as LibraryAssetCard } from "./left-sidebar/LibraryAssetCard";
 export { default as LibraryDropzone } from "./left-sidebar/LibraryDropzone";
 export { default as LibraryFilterTabs } from "./left-sidebar/LibraryFilterTabs";
@@ -17,8 +15,6 @@ export { default as ColorPickerField } from "./property-inspector/ColorPickerFie
 export { default as PropertySection } from "./property-inspector/PropertySection";
 export { default as TrimControl } from "./property-inspector/TrimControl";
 export { default as VolumeControl } from "./property-inspector/VolumeControl";
-export { default as FeatureMappingRow } from "./settings/FeatureMappingRow";
-export { default as ProviderSelectRow } from "./settings/ProviderSelectRow";
 export { default as SettingsSection } from "./settings/SettingsSection";
 export { default as TimelineClip } from "./timeline/TimelineClip";
 export { default as TrackContextMenu } from "./timeline/TrackContextMenu";

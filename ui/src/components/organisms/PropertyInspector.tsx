@@ -410,10 +410,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   const activeEffectParamDefinitions =
     getVisualEffectParamDefinitions(activeEffectType);
   const linkedEffectClips = activeVisualElement
-    ? getEffectElementsForVisual(
-        project?.elements ?? [],
-        activeVisualElement,
-      )
+    ? getEffectElementsForVisual(project?.elements ?? [], activeVisualElement)
     : [];
 
   useEffect(() => {

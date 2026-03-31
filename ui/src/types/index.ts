@@ -66,13 +66,6 @@ export interface ProjectAsset {
   sourceKey?: string;
 }
 
-export interface AISeriesReferenceConfig {
-  sceneReferencesEnabled: boolean;
-  characterReferencesEnabled: boolean;
-  sceneReferences: AIImageReference[];
-  characterReferences: AIImageReference[];
-}
-
 export interface ProjectElement {
   id: string;
   type: "image" | "video" | "audio" | "caption" | "effect";
@@ -115,7 +108,6 @@ export interface Project {
   elements: ProjectElement[];
   assets?: ProjectAsset[];
   config?: Record<string, unknown> & {
-    aiSeriesReferences?: AISeriesReferenceConfig;
     timelineTracks?: TimelineTrack[];
   };
   [key: string]: unknown;
@@ -174,92 +166,4 @@ export interface RecentProject {
   path: string;
   projectFilePath?: string;
   lastOpenedAt?: string;
-}
-
-export interface ProviderConfig {
-  id: string;
-  name: string;
-  type: "openai" | "googleai";
-  models: string[];
-  apiKeys: string;
-  endpoint: string;
-}
-
-export interface FeatureConfig {
-  imageSummary: {
-    providerId: string;
-    model: string;
-  };
-  imageGeneration: {
-    providerId: string;
-    model: string;
-  };
-  captionRewrite: {
-    providerId: string;
-    model: string;
-  };
-}
-
-export interface AISuggestion {
-  id: string;
-  kind: "image" | "audio";
-  title: string;
-  url: string;
-  thumbnailUrl?: string | null;
-  sourceName?: string | null;
-  sourcePageUrl?: string | null;
-  license?: string | null;
-  description: string;
-  duration?: number | null;
-  width?: number | null;
-  height?: number | null;
-  visualBrief?: string | null;
-  coveredSegments?: number[] | null;
-  moodTags?: string[] | null;
-  suggestedStart: number;
-  suggestedEnd: number;
-  suggestedTrack: "image" | "audio";
-  status: "suggested" | "accepted" | "rejected" | "invalid";
-  validationError?: string;
-  contentType?: string;
-  tempDir?: string | null;
-}
-
-export interface AICaptionRewriteItem {
-  id: string;
-  start: number;
-  end: number;
-  text: string;
-  status: "suggested" | "accepted" | "rejected";
-  sourceCaptionId?: string;
-}
-
-export interface AIImageGenerationItem {
-  id: string;
-  description: string;
-  coveredSegments?: number[] | null;
-  suggestedStart: number;
-  suggestedEnd: number;
-  generationState: "queued" | "generating" | "done" | "failed" | "cancelled";
-  suggestion?: AISuggestion | null;
-  error?: string | null;
-}
-
-export type ImageReferenceRole = "scene" | "character";
-
-export interface AIImageReference {
-  assetId: string;
-  path: string;
-  name: string;
-  role: ImageReferenceRole;
-  characterName?: string | null;
-}
-
-export interface AIReferenceGenerationJob {
-  jobId: string;
-  role: ImageReferenceRole;
-  prompt: string;
-  status: "queued" | "generating" | "completed" | "failed" | "cancelled";
-  asset?: ProjectAsset | null;
-  error?: string | null;
 }

@@ -1,20 +1,12 @@
 import type {
-  AICaptionRewriteItem,
-  AIImageReference,
-  AISuggestion,
-  FeatureConfig,
   LibraryAsset,
   Project,
   ProjectAsset,
-  ProjectElement,
-  ProviderConfig,
   RecentProject,
   TtsVoiceOption,
 } from "./types";
 
 interface SettingsPayload {
-  providers: ProviderConfig[];
-  featureConfig: FeatureConfig;
   defaults?: Record<string, unknown>;
 }
 
@@ -151,77 +143,6 @@ declare global {
           success: boolean;
           path?: string;
           name?: string;
-          error?: string;
-        }>;
-        start_image_generation(
-          script: string,
-          targetDuration: number,
-          aspectRatio?: string,
-          desiredImageCountMin?: number | null,
-          desiredImageCountMax?: number | null,
-          outputLanguage?: string | null,
-          additionalDescription?: string | null,
-          parallelism?: number,
-          imageReferencesJson?: string | null,
-        ): Promise<{
-          success: boolean;
-          jobId?: string;
-          error?: string;
-        }>;
-        cancel_image_generation(jobId: string): Promise<{
-          success: boolean;
-          error?: string;
-        }>;
-        start_reference_image_generation(
-          role: "scene" | "character",
-          prompt: string,
-          project: string,
-          aspectRatio?: string | null,
-        ): Promise<{
-          success: boolean;
-          jobId?: string;
-          error?: string;
-        }>;
-        cancel_reference_image_generation(jobId: string): Promise<{
-          success: boolean;
-          error?: string;
-        }>;
-        cancel_image_item(
-          jobId: string,
-          itemId: string,
-        ): Promise<{
-          success: boolean;
-          error?: string;
-        }>;
-        retry_image_item(
-          jobId: string,
-          itemId: string,
-        ): Promise<{
-          success: boolean;
-          error?: string;
-        }>;
-        cleanup_image_generation(jobId: string): Promise<{
-          success: boolean;
-          error?: string;
-        }>;
-        rewrite_captions(
-          scriptText: string,
-          captionSrt: string,
-          additionalPrompt?: string | null,
-        ): Promise<{
-          success: boolean;
-          items?: AICaptionRewriteItem[];
-          failedItems?: Array<Record<string, unknown>>;
-          error?: string;
-        }>;
-        download_suggested_assets(
-          items: string,
-          project: string,
-        ): Promise<{
-          success: boolean;
-          importedAssets?: ProjectAsset[];
-          importedElements?: ProjectElement[];
-          failedItems?: Array<Record<string, unknown>>;
           error?: string;
         }>;
         get_settings(): Promise<SettingsResponse>;
@@ -571,73 +492,5 @@ export const pyApi = {
   },
   async saveSettings(settings: SettingsPayload) {
     return await getBridgeApi().save_settings(JSON.stringify(settings));
-  },
-  async startImageGeneration(
-    promptText: string,
-    targetDuration: number,
-    aspectRatio?: string,
-    desiredImageCountMin?: number | null,
-    desiredImageCountMax?: number | null,
-    outputLanguage?: string | null,
-    additionalDescription?: string | null,
-    parallelism?: number,
-    imageReferences?: AIImageReference[] | null,
-  ) {
-    return await getBridgeApi().start_image_generation(
-      promptText,
-      targetDuration,
-      aspectRatio,
-      desiredImageCountMin,
-      desiredImageCountMax,
-      outputLanguage,
-      additionalDescription,
-      parallelism,
-      JSON.stringify(imageReferences ?? []),
-    );
-  },
-  async cancelImageGeneration(jobId: string) {
-    return await getBridgeApi().cancel_image_generation(jobId);
-  },
-  async startReferenceImageGeneration(
-    role: "scene" | "character",
-    prompt: string,
-    project: Project,
-    aspectRatio?: string | null,
-  ) {
-    return await getBridgeApi().start_reference_image_generation(
-      role,
-      prompt,
-      JSON.stringify(project),
-      aspectRatio,
-    );
-  },
-  async cancelReferenceImageGeneration(jobId: string) {
-    return await getBridgeApi().cancel_reference_image_generation(jobId);
-  },
-  async cancelImageItem(jobId: string, itemId: string) {
-    return await getBridgeApi().cancel_image_item(jobId, itemId);
-  },
-  async retryImageItem(jobId: string, itemId: string) {
-    return await getBridgeApi().retry_image_item(jobId, itemId);
-  },
-  async cleanupImageGeneration(jobId: string) {
-    return await getBridgeApi().cleanup_image_generation(jobId);
-  },
-  async rewriteCaptions(
-    scriptText: string,
-    captionSrt: string,
-    additionalPrompt?: string | null,
-  ) {
-    return await getBridgeApi().rewrite_captions(
-      scriptText,
-      captionSrt,
-      additionalPrompt,
-    );
-  },
-  async downloadSuggestedAssets(items: AISuggestion[], project: Project) {
-    return await getBridgeApi().download_suggested_assets(
-      JSON.stringify(items),
-      JSON.stringify(project),
-    );
   },
 };

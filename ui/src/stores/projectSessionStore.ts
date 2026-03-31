@@ -57,6 +57,7 @@ interface ProjectSessionStoreState {
   project: Project | null;
   redoProjectChange: (() => void) | null;
   recentProjects: RecentProject[];
+  refreshProject: (() => Promise<void>) | null;
   resetProjectHistory: (() => void) | null;
   saveStatus: string;
   setAspectRatio: ((value: string) => void) | null;
@@ -128,6 +129,7 @@ export const useProjectSessionStore = create<ProjectSessionStoreState>(
     project: null,
     redoProjectChange: null,
     recentProjects: [],
+    refreshProject: null,
     resetProjectHistory: null,
     saveStatus: "idle",
     setAspectRatio: null,

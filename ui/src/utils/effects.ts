@@ -212,9 +212,7 @@ export function getEffectElementsForVisual(
     );
 }
 
-export function getVisualIdsWithTimelineEffects(
-  elements: ProjectElement[],
-) {
+export function getVisualIdsWithTimelineEffects(elements: ProjectElement[]) {
   const visualIds = new Set<string>();
   const visuals = elements.filter(isVisualTargetElement);
   const effects = elements.filter(isVisualEffectElement);

@@ -2,11 +2,9 @@ import { useEffect, type RefObject } from "react";
 import {
   Bot,
   CheckCircle2,
-  ClipboardPenLine,
   Download,
   FileAudio,
   HardDrive,
-  ImagePlus,
   LogOut,
   MessageSquare,
   Mic2,
@@ -47,6 +45,9 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
   );
   const handleOpenFolder = useProjectSessionStore(
     (state) => state.handleOpenFolder,
+  );
+  const refreshProject = useProjectSessionStore(
+    (state) => state.refreshProject,
   );
   const canRedo = useProjectSessionStore((state) => state.canRedo);
   const canUndo = useProjectSessionStore((state) => state.canUndo);
@@ -184,6 +185,15 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
                   }
                 />
                 <MenuActionItem
+                  icon={RefreshCw}
+                  label={t("Refresh project")}
+                  onClick={() =>
+                    refreshProject
+                      ? runMenuAction(() => void refreshProject())
+                      : undefined
+                  }
+                />
+                <MenuActionItem
                   icon={HardDrive}
                   label={t("Open project folder")}
                   onClick={() =>
@@ -242,24 +252,6 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
                   onClick={() =>
                     openAiFeature
                       ? runAiAction(() => openAiFeature("caption"))
-                      : undefined
-                  }
-                />
-                <MenuActionItem
-                  icon={ClipboardPenLine}
-                  label={t("Rewrite Captions")}
-                  onClick={() =>
-                    openAiFeature
-                      ? runAiAction(() => openAiFeature("captionRewrite"))
-                      : undefined
-                  }
-                />
-                <MenuActionItem
-                  icon={ImagePlus}
-                  label={t("Create Image")}
-                  onClick={() =>
-                    openAiFeature
-                      ? runAiAction(() => openAiFeature("image"))
                       : undefined
                   }
                 />

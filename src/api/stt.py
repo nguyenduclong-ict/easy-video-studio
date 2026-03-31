@@ -15,6 +15,15 @@ _MODEL_CACHE: dict[str, Any] = {}
 _FFMPEG_READY = False
 
 
+def _build_progress_payload(stage: str, message_key: str) -> dict[str, str]:
+    return {
+        "type": "progress",
+        "stage": stage,
+        "message": message_key,
+        "messageKey": message_key,
+    }
+
+
 def _normalize_language(language: str | None) -> str | None:
     if not language:
         return None
@@ -45,7 +54,7 @@ def _split_sentences(text: str) -> list[str]:
     if not clean_text:
         return []
 
-    parts = re.split(r"(?<=[.!?…])\s+", clean_text)
+    parts = re.split(r"(?<=[.!?â€¦])\s+", clean_text)
     sentences = [part.strip() for part in parts if part.strip()]
     return sentences
 
@@ -188,26 +197,17 @@ def run_extract_script_job(
 ) -> None:
     try:
         result_queue.put(
-            {
-                "type": "progress",
-                "stage": "starting",
-                "message": "Đang chuẩn bị tách kịch bản...",
-            }
+            _build_progress_payload("starting", "Preparing script extraction...")
         )
         if mode == "video":
             result_queue.put(
-                {
-                    "type": "progress",
-                    "stage": "extracting-audio",
-                    "message": "Đang tách audio từ video...",
-                }
+                _build_progress_payload(
+                    "extracting-audio",
+                    "Extracting audio from the selected video...",
+                )
             )
             result_queue.put(
-                {
-                    "type": "progress",
-                    "stage": "transcribing",
-                    "message": "Đang nhận dạng lời nói...",
-                }
+                _build_progress_payload("transcribing", "Transcribing speech...")
             )
             result = transcribe_video(
                 input_path,
@@ -217,11 +217,7 @@ def run_extract_script_job(
             )
         else:
             result_queue.put(
-                {
-                    "type": "progress",
-                    "stage": "transcribing",
-                    "message": "Đang nhận dạng lời nói...",
-                }
+                _build_progress_payload("transcribing", "Transcribing speech...")
             )
             result = transcribe_audio(
                 input_path,

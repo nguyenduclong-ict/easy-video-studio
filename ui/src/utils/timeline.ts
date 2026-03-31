@@ -6,10 +6,7 @@ import type {
   TimelineTrack,
   TrackKind,
 } from "../types";
-import {
-  isVisualEffectElement,
-  isVisualEffectType,
-} from "./effects";
+import { isVisualEffectElement, isVisualEffectType } from "./effects";
 
 export const DEFAULT_STILL_DURATION = 5;
 export const DEFAULT_TRANSITION_DURATION = 1;

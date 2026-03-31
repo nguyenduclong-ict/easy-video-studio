@@ -13,7 +13,7 @@ import uuid
 
 import webview
 
-from src.api import ai_search, render, stt, tts
+from src.api import render, stt, tts
 from src.core.env import OUTPUT_DIR, TEMP_DIR
 from src.core import library, project, subtitles
 from src.core.media_server import MediaServer
@@ -81,10 +81,6 @@ class Api:
         self._is_maximized = False
         self._restore_rect = None
         self._media_server = media_server
-        self._image_jobs: dict[str, dict] = {}
-        self._image_jobs_lock = threading.Lock()
-        self._reference_image_jobs: dict[str, dict] = {}
-        self._reference_image_jobs_lock = threading.Lock()
         self._stt_jobs: dict[str, dict] = {}
         self._stt_jobs_lock = threading.Lock()
         self._tts_jobs: dict[str, dict] = {}
@@ -123,12 +119,6 @@ class Api:
         except Exception:
             return
 
-    def _emit_image_event(self, event_name: str, payload: dict) -> None:
-        self._emit_frontend_event(event_name, payload)
-
-    def _emit_reference_image_event(self, event_name: str, payload: dict) -> None:
-        self._emit_frontend_event(event_name, payload)
-
     def _emit_stt_event(self, event_name: str, payload: dict) -> None:
         self._emit_frontend_event(event_name, payload)
 
@@ -161,6 +151,7 @@ class Api:
                 final_result = {
                     "success": False,
                     "error": "Export process stopped unexpectedly.",
+                    "errorKey": "Export process stopped unexpectedly.",
                 }
                 break
 
@@ -201,6 +192,7 @@ class Api:
                 {
                     "jobId": job_id,
                     "message": "Export complete",
+                    "messageKey": "Export complete",
                     "percent": 100,
                     "path": final_result.get("path"),
                     "encoder": final_result.get("encoder"),
@@ -217,7 +209,13 @@ class Api:
                 "message": (
                     final_result.get("error")
                     if isinstance(final_result, dict)
-                    else "Export failed."
+                    else "Export failed"
+                ),
+                "messageKey": (
+                    final_result.get("errorKey")
+                    if isinstance(final_result, dict)
+                    and isinstance(final_result.get("errorKey"), str)
+                    else "Export failed"
                 ),
                 "percent": 0,
             },
@@ -245,7 +243,8 @@ class Api:
                         break
                 final_result = {
                     "success": False,
-                    "error": "Tiến trình tách kịch bản đã dừng đột ngột.",
+                    "error": "Script extraction stopped unexpectedly.",
+                    "errorKey": "Script extraction stopped unexpectedly.",
                 }
                 break
 
@@ -259,6 +258,8 @@ class Api:
                         "jobId": job_id,
                         "stage": message.get("stage"),
                         "message": message.get("message"),
+                        "messageKey": message.get("messageKey"),
+                        "messageParams": message.get("messageParams"),
                     },
                 )
                 continue
@@ -296,7 +297,13 @@ class Api:
                 "error": (
                     final_result.get("error")
                     if isinstance(final_result, dict)
-                    else "Không thể tách kịch bản."
+                    else "Could not extract script from the selected file."
+                ),
+                "errorKey": (
+                    final_result.get("errorKey")
+                    if isinstance(final_result, dict)
+                    and isinstance(final_result.get("errorKey"), str)
+                    else "Could not extract script from the selected file."
                 ),
             },
         )
@@ -323,7 +330,8 @@ class Api:
                         break
                 final_result = {
                     "success": False,
-                    "error": "Tiến trình tạo giọng đọc đã dừng đột ngột.",
+                    "error": "Voice-over generation stopped unexpectedly.",
+                    "errorKey": "Voice-over generation stopped unexpectedly.",
                 }
                 break
 
@@ -337,6 +345,8 @@ class Api:
                         "jobId": job_id,
                         "stage": message.get("stage"),
                         "message": message.get("message"),
+                        "messageKey": message.get("messageKey"),
+                        "messageParams": message.get("messageParams"),
                     },
                 )
                 continue
@@ -378,413 +388,16 @@ class Api:
                 "error": (
                     final_result.get("error")
                     if isinstance(final_result, dict)
-                    else "Không thể tạo giọng đọc."
+                    else "Could not generate voice-over from the current script."
+                ),
+                "errorKey": (
+                    final_result.get("errorKey")
+                    if isinstance(final_result, dict)
+                    and isinstance(final_result.get("errorKey"), str)
+                    else "Could not generate voice-over from the current script."
                 ),
             },
         )
-
-    def _finalize_image_job(self, job_id: str) -> None:
-        cleanup_temp_dirs: list[str] = []
-        final_event_name = "image-job-completed"
-        final_payload: dict[str, object] = {"jobId": job_id}
-        with self._image_jobs_lock:
-            job = self._image_jobs.get(job_id)
-            if not job:
-                return
-            if job.get("status") == "failed":
-                final_event_name = "image-job-failed"
-                final_payload["error"] = job.get("error") or "Image generation failed"
-            elif job.get("cancelled"):
-                final_event_name = "image-job-cancelled"
-            if job.get("cleanupRequested"):
-                temp_dir = job.get("tempDir")
-                if isinstance(temp_dir, str) and temp_dir.strip():
-                    cleanup_temp_dirs.append(temp_dir)
-                self._image_jobs.pop(job_id, None)
-            else:
-                job["status"] = (
-                    "cancelled"
-                    if job.get("cancelled")
-                    else job.get("status", "completed")
-                )
-        self._emit_image_event(final_event_name, final_payload)
-        if cleanup_temp_dirs:
-            ai_search.cleanup_temp_dirs(cleanup_temp_dirs)
-
-    def _run_image_generation_worker(
-        self,
-        job_id: str,
-        aspect_ratio: str | None,
-    ) -> None:
-        worker_registered = False
-        try:
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if not job:
-                    return
-                job["activeWorkers"] = max(0, int(job.get("activeWorkers", 0))) + 1
-                worker_registered = True
-
-            while True:
-                work_item: dict | None = None
-                with self._image_jobs_lock:
-                    job = self._image_jobs.get(job_id)
-                    if not job:
-                        return
-                    for item_id in job.get("order", []):
-                        item = job["items"][item_id]
-                        if item.get("state") != "queued":
-                            continue
-                        if item.get("cancelRequested") or job.get("cancelled"):
-                            item["state"] = "cancelled"
-                            self._emit_image_event(
-                                "image-item-cancelled",
-                                {"jobId": job_id, "itemId": item_id},
-                            )
-                            continue
-                        item["state"] = "generating"
-                        work_item = {
-                            "index": item["index"],
-                            "itemId": item_id,
-                            "attempt": int(item.get("attempt", 0)),
-                            "summary": item["summary"],
-                            "tempDir": job.get("tempDir"),
-                            "imageReferences": job.get("imageReferences", []),
-                        }
-                        break
-                if work_item is None:
-                    return
-
-                item_id = str(work_item["itemId"])
-                self._emit_image_event(
-                    "image-item-generating",
-                    {"jobId": job_id, "itemId": item_id},
-                )
-
-                try:
-                    suggestion = ai_search.generate_image_suggestion(
-                        summary_item=work_item["summary"],
-                        index=int(work_item["index"]),
-                        aspect_ratio=aspect_ratio,
-                        temp_dir=str(work_item["tempDir"]),
-                        image_references=work_item["imageReferences"],
-                    )
-                    self._allow_media_path(suggestion.get("url"))
-                    self._allow_media_path(suggestion.get("thumbnailUrl"))
-                except Exception as exc:
-                    with self._image_jobs_lock:
-                        job = self._image_jobs.get(job_id)
-                        if not job:
-                            return
-                        item = job["items"].get(item_id)
-                        if not item:
-                            return
-                        if int(item.get("attempt", 0)) != int(
-                            work_item.get("attempt", 0)
-                        ):
-                            event_name = None
-                            event_payload = None
-                        elif item.get("cancelRequested") or job.get("cancelled"):
-                            item["state"] = "cancelled"
-                            event_name = "image-item-cancelled"
-                            event_payload = {"jobId": job_id, "itemId": item_id}
-                        else:
-                            item["state"] = "failed"
-                            item["error"] = str(exc)
-                            event_name = "image-item-failed"
-                            event_payload = {
-                                "jobId": job_id,
-                                "itemId": item_id,
-                                "error": str(exc),
-                            }
-                    if event_name is not None and event_payload is not None:
-                        self._emit_image_event(event_name, event_payload)
-                    continue
-
-                delete_paths: list[str] = []
-                event_name: str | None = None
-                event_payload: dict | None = None
-                with self._image_jobs_lock:
-                    job = self._image_jobs.get(job_id)
-                    job_cancelled = bool(job.get("cancelled")) if job else False
-                    if not job:
-                        delete_paths.extend(
-                            [
-                                path
-                                for path in (
-                                    suggestion.get("url"),
-                                    suggestion.get("thumbnailUrl"),
-                                )
-                                if isinstance(path, str)
-                            ]
-                        )
-                        item = None
-                    else:
-                        item = job["items"].get(item_id)
-                    if item is None:
-                        pass
-                    elif int(item.get("attempt", 0)) != int(
-                        work_item.get("attempt", 0)
-                    ):
-                        delete_paths.extend(
-                            [
-                                path
-                                for path in (
-                                    suggestion.get("url"),
-                                    suggestion.get("thumbnailUrl"),
-                                )
-                                if isinstance(path, str)
-                            ]
-                        )
-                    elif item.get("cancelRequested") or job_cancelled:
-                        item["state"] = "cancelled"
-                        delete_paths.extend(
-                            [
-                                path
-                                for path in (
-                                    suggestion.get("url"),
-                                    suggestion.get("thumbnailUrl"),
-                                )
-                                if isinstance(path, str)
-                            ]
-                        )
-                        event_name = "image-item-cancelled"
-                        event_payload = {"jobId": job_id, "itemId": item_id}
-                    else:
-                        item["state"] = "done"
-                        item["suggestion"] = suggestion
-                        event_name = "image-item-done"
-                        event_payload = {
-                            "jobId": job_id,
-                            "itemId": item_id,
-                            "suggestion": suggestion,
-                        }
-                for path in delete_paths:
-                    if os.path.isfile(path):
-                        try:
-                            os.remove(path)
-                        except OSError:
-                            pass
-                if item is not None and event_name and event_payload:
-                    self._emit_image_event(event_name, event_payload)
-        finally:
-            if worker_registered:
-                with self._image_jobs_lock:
-                    job = self._image_jobs.get(job_id)
-                    if job:
-                        job["activeWorkers"] = max(
-                            0,
-                            int(job.get("activeWorkers", 1)) - 1,
-                        )
-
-    def _run_image_generation_job(
-        self,
-        job_id: str,
-        prompt_text: str,
-        target_duration: int,
-        aspect_ratio: str | None,
-        desired_image_count_min: int | None,
-        desired_image_count_max: int | None,
-        output_language: str | None,
-        additional_description: str | None,
-        parallelism: int,
-    ) -> None:
-        summary_result = ai_search.summarize_images(
-            prompt_text,
-            target_duration,
-            desired_image_count_min,
-            desired_image_count_max,
-            output_language,
-            additional_description,
-        )
-        if not summary_result.get("success"):
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if job is not None:
-                    job["status"] = "failed"
-                    job["error"] = summary_result.get("error") or "Summary failed"
-                    job["cleanupRequested"] = True
-            self._finalize_image_job(job_id)
-            return
-
-        summary_items = summary_result.get("items", [])
-        if not isinstance(summary_items, list) or not summary_items:
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if job is not None:
-                    job["status"] = "failed"
-                    job["error"] = "AI did not return any valid image descriptions"
-                    job["cleanupRequested"] = True
-            self._finalize_image_job(job_id)
-            return
-
-        temp_dir = ai_search.create_image_temp_dir()
-        summary_payload_items: list[dict] = []
-        with self._image_jobs_lock:
-            job = self._image_jobs.get(job_id)
-            if job is None:
-                ai_search.cleanup_temp_dirs([temp_dir])
-                return
-            job["tempDir"] = temp_dir
-            job["status"] = "running"
-            job["items"] = {}
-            job["order"] = []
-            for index, item in enumerate(summary_items):
-                item_id = str(item["id"])
-                job["order"].append(item_id)
-                job["items"][item_id] = {
-                    "index": index,
-                    "summary": item,
-                    "state": "queued",
-                    "attempt": 0,
-                    "cancelRequested": False,
-                    "error": None,
-                    "suggestion": None,
-                }
-                summary_payload_items.append(
-                    {
-                        **item,
-                        "generationState": "queued",
-                    }
-                )
-
-        self._emit_image_event(
-            "image-summary-ready",
-            {
-                "jobId": job_id,
-                "items": summary_payload_items,
-                "failedItems": summary_result.get("failedItems", []),
-            },
-        )
-
-        worker_count = max(1, min(parallelism, len(summary_payload_items)))
-        workers = [
-            threading.Thread(
-                target=self._run_image_generation_worker,
-                args=(job_id, aspect_ratio),
-                daemon=True,
-            )
-            for _ in range(worker_count)
-        ]
-        for worker in workers:
-            worker.start()
-        for worker in workers:
-            worker.join()
-        self._finalize_image_job(job_id)
-
-    def _finalize_reference_image_job(
-        self,
-        job_id: str,
-        event_name: str,
-        payload: dict | None = None,
-    ) -> None:
-        temp_dir: str | None = None
-        with self._reference_image_jobs_lock:
-            job = self._reference_image_jobs.pop(job_id, None)
-            if isinstance(job, dict):
-                raw_temp_dir = job.get("tempDir")
-                if isinstance(raw_temp_dir, str) and raw_temp_dir.strip():
-                    temp_dir = raw_temp_dir
-        self._emit_reference_image_event(
-            event_name,
-            {"jobId": job_id, **(payload or {})},
-        )
-        if temp_dir:
-            ai_search.cleanup_temp_dirs([temp_dir])
-
-    def _run_reference_image_generation_job(
-        self,
-        job_id: str,
-        role: str,
-        prompt_text: str,
-        project_data: dict,
-        aspect_ratio: str | None,
-    ) -> None:
-        temp_dir = ai_search.create_image_temp_dir()
-        with self._reference_image_jobs_lock:
-            job = self._reference_image_jobs.get(job_id)
-            if not job:
-                ai_search.cleanup_temp_dirs([temp_dir])
-                return
-            job["status"] = "generating"
-            job["tempDir"] = temp_dir
-        self._emit_reference_image_event(
-            "reference-image-job-progress",
-            {
-                "jobId": job_id,
-                "role": role,
-                "stage": "generating",
-                "message": "Generating reference image...",
-            },
-        )
-        try:
-            summary_item = {
-                "id": f"reference-{role}-{job_id}",
-                "description": prompt_text,
-                "suggestedStart": 0,
-                "suggestedEnd": 5,
-            }
-            suggestion = ai_search.generate_image_suggestion(
-                summary_item=summary_item,
-                index=0,
-                aspect_ratio=aspect_ratio,
-                temp_dir=temp_dir,
-            )
-            with self._reference_image_jobs_lock:
-                job = self._reference_image_jobs.get(job_id)
-                if not job or job.get("cancelled"):
-                    self._finalize_reference_image_job(
-                        job_id,
-                        "reference-image-job-cancelled",
-                        {"role": role},
-                    )
-                    return
-            raw_path = suggestion.get("url")
-            if not isinstance(raw_path, str) or not os.path.isfile(raw_path):
-                self._finalize_reference_image_job(
-                    job_id,
-                    "reference-image-job-failed",
-                    {
-                        "role": role,
-                        "error": "Generated reference image file not found",
-                    },
-                )
-                return
-            import_result = library.ensure_project_asset_from_path(
-                project_data,
-                raw_path,
-                source_key=f"ai:reference:{role}:{raw_path}",
-                name=suggestion.get("title") or os.path.basename(raw_path),
-                kind="image",
-            )
-            if not import_result.get("success"):
-                self._finalize_reference_image_job(
-                    job_id,
-                    "reference-image-job-failed",
-                    {
-                        "role": role,
-                        "error": import_result.get(
-                            "error", "Could not import generated reference image"
-                        ),
-                    },
-                )
-                return
-            asset = import_result.get("data")
-            if isinstance(asset, dict):
-                asset_path = asset.get("path")
-                if isinstance(asset_path, str):
-                    self._allow_media_path(asset_path)
-            self._finalize_reference_image_job(
-                job_id,
-                "reference-image-job-completed",
-                {"role": role, "asset": asset, "prompt": prompt_text},
-            )
-        except Exception as exc:
-            self._finalize_reference_image_job(
-                job_id,
-                "reference-image-job-failed",
-                {"role": role, "error": str(exc)},
-            )
 
     def _get_windows_scale_factor(self) -> float:
         if sys.platform != "win32":
@@ -1438,293 +1051,5 @@ class Api:
         try:
             payload = json.loads(settings_json)
             return save_settings(payload)
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def start_image_generation(
-        self,
-        prompt_text: str,
-        target_duration: int,
-        aspect_ratio: str | None = None,
-        desired_image_count_min: int | None = None,
-        desired_image_count_max: int | None = None,
-        output_language: str | None = None,
-        additional_description: str | None = None,
-        parallelism: int = 2,
-        image_references_json: str | None = None,
-    ):
-        try:
-            if not prompt_text.strip():
-                return {"success": False, "error": "Prompt is empty"}
-            parsed_image_references = []
-            if isinstance(image_references_json, str) and image_references_json.strip():
-                raw_image_references = json.loads(image_references_json)
-                if isinstance(raw_image_references, list):
-                    parsed_image_references = [
-                        item for item in raw_image_references if isinstance(item, dict)
-                    ]
-            job_id = f"image-job-{os.urandom(6).hex()}"
-            with self._image_jobs_lock:
-                self._image_jobs[job_id] = {
-                    "status": "summarizing",
-                    "cancelled": False,
-                    "cleanupRequested": False,
-                    "tempDir": None,
-                    "aspectRatio": aspect_ratio,
-                    "outputLanguage": output_language,
-                    "additionalDescription": additional_description,
-                    "parallelism": max(1, int(parallelism or 1)),
-                    "imageReferences": parsed_image_references,
-                    "activeWorkers": 0,
-                    "items": {},
-                    "order": [],
-                    "error": None,
-                }
-            worker = threading.Thread(
-                target=self._run_image_generation_job,
-                args=(
-                    job_id,
-                    prompt_text,
-                    target_duration,
-                    aspect_ratio,
-                    desired_image_count_min,
-                    desired_image_count_max,
-                    output_language,
-                    additional_description,
-                    max(1, int(parallelism or 1)),
-                ),
-                daemon=True,
-            )
-            worker.start()
-            return {"success": True, "jobId": job_id}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def cancel_image_generation(self, job_id: str):
-        try:
-            events: list[tuple[str, dict]] = []
-            should_emit_job_cancelled = False
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if not job:
-                    return {"success": True}
-                job["cancelled"] = True
-                job["status"] = "cancelled"
-                should_emit_job_cancelled = True
-                for item_id in job.get("order", []):
-                    item = job["items"].get(item_id)
-                    if not item:
-                        continue
-                    item["cancelRequested"] = True
-                    if item.get("state") in {"queued", "generating"}:
-                        item["state"] = "cancelled"
-                        events.append(
-                            (
-                                "image-item-cancelled",
-                                {"jobId": job_id, "itemId": item_id},
-                            )
-                        )
-            for event_name, payload in events:
-                self._emit_image_event(event_name, payload)
-            if should_emit_job_cancelled:
-                self._emit_image_event("image-job-cancelled", {"jobId": job_id})
-            return {"success": True}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def start_reference_image_generation(
-        self,
-        role: str,
-        prompt: str,
-        project_json: str,
-        aspect_ratio: str | None = None,
-    ):
-        try:
-            normalized_role = str(role).strip()
-            if normalized_role not in {"scene", "character"}:
-                return {"success": False, "error": "Invalid reference role"}
-            prompt_text = str(prompt or "").strip()
-            if not prompt_text:
-                return {"success": False, "error": "Prompt is empty"}
-            project_data = json.loads(project_json)
-            if not isinstance(project_data, dict):
-                return {"success": False, "error": "Invalid project payload"}
-            job_id = f"reference-image-job-{os.urandom(6).hex()}"
-            with self._reference_image_jobs_lock:
-                self._reference_image_jobs[job_id] = {
-                    "role": normalized_role,
-                    "prompt": prompt_text,
-                    "cancelled": False,
-                    "status": "queued",
-                    "tempDir": None,
-                }
-            self._emit_reference_image_event(
-                "reference-image-job-started",
-                {"jobId": job_id, "role": normalized_role, "prompt": prompt_text},
-            )
-            worker = threading.Thread(
-                target=self._run_reference_image_generation_job,
-                args=(job_id, normalized_role, prompt_text, project_data, aspect_ratio),
-                daemon=True,
-            )
-            worker.start()
-            return {"success": True, "jobId": job_id}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def cancel_reference_image_generation(self, job_id: str):
-        try:
-            should_emit = False
-            role = None
-            with self._reference_image_jobs_lock:
-                job = self._reference_image_jobs.get(job_id)
-                if not job:
-                    return {"success": True}
-                job["cancelled"] = True
-                role = job.get("role")
-                if job.get("status") == "queued":
-                    should_emit = True
-            if should_emit:
-                self._finalize_reference_image_job(
-                    job_id,
-                    "reference-image-job-cancelled",
-                    {"role": role},
-                )
-            return {"success": True}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def cancel_image_item(self, job_id: str, item_id: str):
-        try:
-            event_name = None
-            event_payload: dict | None = None
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if not job:
-                    return {"success": True}
-                item = job.get("items", {}).get(item_id)
-                if not item:
-                    return {"success": True}
-                item["cancelRequested"] = True
-                if item.get("state") == "generating":
-                    item["attempt"] = int(item.get("attempt", 0)) + 1
-                if item.get("state") in {"queued", "generating"}:
-                    item["state"] = "cancelled"
-                    event_name = "image-item-cancelled"
-                    event_payload = {"jobId": job_id, "itemId": item_id}
-            if event_name and event_payload:
-                self._emit_image_event(event_name, event_payload)
-            return {"success": True}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def retry_image_item(self, job_id: str, item_id: str):
-        try:
-            delete_paths: list[str] = []
-            aspect_ratio: str | None = None
-            should_start_worker = False
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if not job:
-                    return {"success": False, "error": "Image job not found"}
-                item = job.get("items", {}).get(item_id)
-                if not item:
-                    return {"success": False, "error": "Image item not found"}
-                suggestion = item.get("suggestion")
-                if isinstance(suggestion, dict):
-                    delete_paths.extend(
-                        [
-                            path
-                            for path in (
-                                suggestion.get("url"),
-                                suggestion.get("thumbnailUrl"),
-                            )
-                            if isinstance(path, str)
-                        ]
-                    )
-                item["state"] = "queued"
-                item["attempt"] = int(item.get("attempt", 0)) + 1
-                item["cancelRequested"] = False
-                item["error"] = None
-                item["suggestion"] = None
-                job["cancelled"] = False
-                job["status"] = "running"
-                aspect_ratio = job.get("aspectRatio")
-                active_workers = max(0, int(job.get("activeWorkers", 0)))
-                parallelism = max(1, int(job.get("parallelism", 1)))
-                should_start_worker = active_workers < parallelism
-            for path in delete_paths:
-                if os.path.isfile(path):
-                    try:
-                        os.remove(path)
-                    except OSError:
-                        pass
-            if should_start_worker:
-                worker = threading.Thread(
-                    target=self._retry_image_item_worker,
-                    args=(job_id, aspect_ratio),
-                    daemon=True,
-                )
-                worker.start()
-            return {"success": True}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def _retry_image_item_worker(self, job_id: str, aspect_ratio: str | None) -> None:
-        self._run_image_generation_worker(job_id, aspect_ratio)
-        self._finalize_image_job(job_id)
-
-    def cleanup_image_generation(self, job_id: str):
-        try:
-            temp_dirs: list[str] = []
-            with self._image_jobs_lock:
-                job = self._image_jobs.get(job_id)
-                if not job:
-                    return {"success": True}
-                job["cleanupRequested"] = True
-                generating = any(
-                    item.get("state") == "generating"
-                    for item in job.get("items", {}).values()
-                )
-                if generating or job.get("status") == "running":
-                    job["cancelled"] = True
-                    for item in job.get("items", {}).values():
-                        item["cancelRequested"] = True
-                    return {"success": True}
-                temp_dir = job.get("tempDir")
-                if isinstance(temp_dir, str) and temp_dir.strip():
-                    temp_dirs.append(temp_dir)
-                self._image_jobs.pop(job_id, None)
-            if temp_dirs:
-                ai_search.cleanup_temp_dirs(temp_dirs)
-            return {"success": True}
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def rewrite_captions(
-        self,
-        script_text: str,
-        caption_srt: str,
-        additional_prompt: str | None = None,
-    ):
-        try:
-            return ai_search.rewrite_captions(
-                script_text, caption_srt, additional_prompt
-            )
-        except Exception as exc:
-            return {"success": False, "error": str(exc)}
-
-    def download_suggested_assets(self, items_json: str, project_json: str):
-        try:
-            items = json.loads(items_json)
-            project_data = json.loads(project_json)
-            result = ai_search.download_suggested_assets(items, project_data)
-            if result.get("success"):
-                for item in result.get("importedAssets", []):
-                    if isinstance(item, dict):
-                        item_path = item.get("path")
-                        if isinstance(item_path, str):
-                            self._allow_media_path(item_path)
-            return result
         except Exception as exc:
             return {"success": False, "error": str(exc)}

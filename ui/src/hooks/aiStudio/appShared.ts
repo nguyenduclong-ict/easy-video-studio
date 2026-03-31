@@ -1,4 +1,4 @@
-import type { FeatureConfig, TrackKind } from "../../types";
+import type { TrackKind } from "../../types";
 
 export interface AudioGenParams {
   voice: string;
@@ -9,20 +9,6 @@ export interface AudioGenParams {
 export interface CaptionParams {
   language: string;
   model: string;
-}
-
-export interface CaptionRewriteConfig {
-  additionalPrompt: string;
-}
-
-export interface AiGenConfig {
-  targetDuration: number;
-  desiredImageCountEnabled: boolean;
-  desiredImageCountMin: number;
-  desiredImageCountMax: number;
-  imageParallelism: number;
-  outputLanguage: string;
-  additionalDescription: string;
 }
 
 export interface EditorLayoutSettings {
@@ -36,12 +22,7 @@ export interface ExportDefaults {
 
 export type UiLanguage = "en" | "vi";
 
-export type AiFeature =
-  | "extract"
-  | "caption"
-  | "image"
-  | "voice"
-  | "captionRewrite";
+export type AiFeature = "extract" | "caption" | "voice";
 
 export interface DragPreviewState {
   trackId: string | null;
@@ -75,12 +56,6 @@ export interface TrackContextMenuState {
   kind: TrackKind;
 }
 
-export const emptyFeatureConfig = (): FeatureConfig => ({
-  imageSummary: { providerId: "", model: "" },
-  imageGeneration: { providerId: "", model: "" },
-  captionRewrite: { providerId: "", model: "" },
-});
-
 export const defaultAudioGenParams: AudioGenParams = {
   voice: "vi-VN-HoaiMyNeural",
   speed: "1",
@@ -90,20 +65,6 @@ export const defaultAudioGenParams: AudioGenParams = {
 export const defaultCaptionParams: CaptionParams = {
   language: "vi-VN",
   model: "small",
-};
-
-export const defaultCaptionRewriteConfig: CaptionRewriteConfig = {
-  additionalPrompt: "",
-};
-
-export const defaultAiGenConfig: AiGenConfig = {
-  targetDuration: 30,
-  desiredImageCountEnabled: false,
-  desiredImageCountMin: 3,
-  desiredImageCountMax: 8,
-  imageParallelism: 2,
-  outputLanguage: "",
-  additionalDescription: "",
 };
 
 export const defaultEditorLayout: EditorLayoutSettings = {
@@ -126,28 +87,9 @@ export function parseAiDefaults(rawDefaults: unknown) {
   const tts = asRecord(defaults?.tts);
   const caption = asRecord(defaults?.caption);
   const whisper = asRecord(defaults?.whisper);
-  const imageSearch = asRecord(defaults?.imageSearch);
-  const captionRewrite = asRecord(defaults?.captionRewrite);
   const editorLayout = asRecord(defaults?.editorLayout);
   const exportDefaults = asRecord(defaults?.export);
   const ui = asRecord(defaults?.ui);
-  const rawDesiredImageCount =
-    typeof imageSearch?.desiredImageCount === "number" &&
-    Number.isFinite(imageSearch.desiredImageCount)
-      ? Math.min(50, Math.max(1, Math.round(imageSearch.desiredImageCount)))
-      : null;
-  const parsedDesiredMin =
-    typeof imageSearch?.desiredImageCountMin === "number" &&
-    Number.isFinite(imageSearch.desiredImageCountMin)
-      ? Math.min(50, Math.max(1, Math.round(imageSearch.desiredImageCountMin)))
-      : (rawDesiredImageCount ?? defaultAiGenConfig.desiredImageCountMin);
-  const parsedDesiredMax =
-    typeof imageSearch?.desiredImageCountMax === "number" &&
-    Number.isFinite(imageSearch.desiredImageCountMax)
-      ? Math.min(50, Math.max(1, Math.round(imageSearch.desiredImageCountMax)))
-      : (rawDesiredImageCount ?? defaultAiGenConfig.desiredImageCountMax);
-  const desiredImageCountMin = Math.min(parsedDesiredMin, parsedDesiredMax);
-  const desiredImageCountMax = Math.max(parsedDesiredMin, parsedDesiredMax);
 
   return {
     audioGenParams: {
@@ -175,40 +117,6 @@ export function parseAiDefaults(rawDefaults: unknown) {
           : typeof whisper?.model === "string" && whisper.model.trim()
             ? whisper.model
             : defaultCaptionParams.model,
-    },
-    captionRewriteConfig: {
-      additionalPrompt:
-        typeof captionRewrite?.additionalPrompt === "string"
-          ? captionRewrite.additionalPrompt
-          : defaultCaptionRewriteConfig.additionalPrompt,
-    },
-    aiGenConfig: {
-      targetDuration:
-        typeof imageSearch?.targetDuration === "number" &&
-        Number.isFinite(imageSearch.targetDuration) &&
-        imageSearch.targetDuration > 0
-          ? imageSearch.targetDuration
-          : defaultAiGenConfig.targetDuration,
-      desiredImageCountEnabled:
-        typeof imageSearch?.desiredImageCountEnabled === "boolean"
-          ? imageSearch.desiredImageCountEnabled
-          : defaultAiGenConfig.desiredImageCountEnabled,
-      desiredImageCountMin,
-      desiredImageCountMax,
-      imageParallelism:
-        typeof imageSearch?.imageParallelism === "number" &&
-        Number.isFinite(imageSearch.imageParallelism) &&
-        imageSearch.imageParallelism > 0
-          ? imageSearch.imageParallelism
-          : defaultAiGenConfig.imageParallelism,
-      outputLanguage:
-        typeof imageSearch?.outputLanguage === "string"
-          ? imageSearch.outputLanguage
-          : defaultAiGenConfig.outputLanguage,
-      additionalDescription:
-        typeof imageSearch?.additionalDescription === "string"
-          ? imageSearch.additionalDescription
-          : defaultAiGenConfig.additionalDescription,
     },
     editorLayout: {
       sidebarWidth:

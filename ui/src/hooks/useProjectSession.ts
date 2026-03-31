@@ -8,7 +8,15 @@ import type {
   ProjectUpdateOptions,
   RecentProject,
 } from "../types";
+import { translateBackendEventMessage } from "../utils/backendEvents";
 import { normalizeProjectTimeline } from "../utils/timeline";
+
+const EXPORT_STAGE_MESSAGES: Record<string, string> = {
+  preparing: "Preparing export...",
+  encoding: "Rendering video...",
+  completed: "Export complete",
+  failed: "Export failed",
+};
 
 function getDefaultResolution(
   aspectRatio: string,
@@ -321,10 +329,12 @@ export function useProjectSession() {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       setExportProgress({
         stage: typeof detail?.stage === "string" ? detail.stage : "rendering",
-        message:
-          typeof detail?.message === "string"
-            ? detail.message
-            : t("Rendering video..."),
+        message: translateBackendEventMessage(
+          detail,
+          t,
+          "Rendering video...",
+          EXPORT_STAGE_MESSAGES,
+        ),
         percent: typeof detail?.percent === "number" ? detail.percent : 0,
       });
     };
@@ -341,10 +351,12 @@ export function useProjectSession() {
       exportStartedAtRef.current = null;
       setExportProgress({
         stage: "completed",
-        message:
-          typeof detail?.message === "string"
-            ? detail.message
-            : t("Export complete"),
+        message: translateBackendEventMessage(
+          detail,
+          t,
+          "Export complete",
+          EXPORT_STAGE_MESSAGES,
+        ),
         percent: 100,
       });
       setExportElapsedSeconds(elapsedSeconds);
@@ -370,20 +382,24 @@ export function useProjectSession() {
       exportStartedAtRef.current = null;
       setExportProgress({
         stage: "failed",
-        message:
-          typeof detail?.message === "string"
-            ? detail.message
-            : t("Export failed"),
+        message: translateBackendEventMessage(
+          detail,
+          t,
+          "Export failed",
+          EXPORT_STAGE_MESSAGES,
+        ),
         percent: 0,
       });
       setExportElapsedSeconds(elapsedSeconds);
       setExportResult({
         isOpen: true,
         message: t("Export error: {{error}}", {
-          error:
-            typeof detail?.message === "string"
-              ? detail.message
-              : t("Export failed"),
+          error: translateBackendEventMessage(
+            detail,
+            t,
+            "Export failed",
+            EXPORT_STAGE_MESSAGES,
+          ),
         }),
         path: null,
         tone: "error",
@@ -613,6 +629,23 @@ export function useProjectSession() {
     }
   }
 
+  async function refreshProject() {
+    if (!project?.path) {
+      return;
+    }
+    const refreshTarget = `${project.path}/project.json`;
+    const res = await pyApi.loadProjectFromPath(refreshTarget);
+    if (!res.success || !res.data) {
+      alert(res.error ?? t("Could not refresh project."));
+      return;
+    }
+    const normalizedProject = normalizeProjectState(res.data);
+    setProjectState(normalizedProject, { resetHistory: true });
+    setAspectRatio(normalizedProject.aspectRatio ?? "9:16");
+    setSaveStatus("idle");
+    await refreshRecentProjects();
+  }
+
   function handleExportVideo() {
     if (!project) return;
     setIsProjectMenuOpen(false);
@@ -772,6 +805,7 @@ export function useProjectSession() {
     project,
     redoProjectChange,
     recentProjects,
+    refreshProject,
     resetProjectHistory,
     saveStatus,
     setAspectRatio,

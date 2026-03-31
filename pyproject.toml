@@ -18,7 +18,6 @@ edge-tts = "^7.2"
 pydantic = "^2.0"
 openai-whisper = "*"
 torch = {version = "2.5.1+cu121", source = "pytorch-cu121"}
-openai = "^2.30.0"
 
 [tool.poetry.group.dev.dependencies]
 poethepoet = "*"

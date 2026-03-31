@@ -17,7 +17,6 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.8",
     "autoprefixer": "^10.4.27",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.7.0",
     "postcss": "^8.5.8",
@@ -35,7 +34,6 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
-    "convert-svg-to-png": "^0.7.1",
     "cross-env": "^10.1.0",
     "cspell": "^9.7.0",
     "electron-icon-maker": "^0.0.5",

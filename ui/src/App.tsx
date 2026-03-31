@@ -1,5 +1,5 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import "./App.css";
 import {
   AIStudioModal,
@@ -162,89 +162,14 @@ const App = () => {
     return selectedElements[0];
   }, [draftElement, selectedElements, selectedIds]);
 
-  const projectImageAdditionalDescription = useMemo(() => {
-    const imageSearch = projectSession.project?.config?.imageSearch;
-    if (
-      imageSearch &&
-      typeof imageSearch === "object" &&
-      typeof (imageSearch as { additionalDescription?: unknown })
-        .additionalDescription === "string"
-    ) {
-      return (imageSearch as { additionalDescription: string })
-        .additionalDescription;
-    }
-    return "";
-  }, [projectSession.project?.config?.imageSearch]);
-
-  const aiGenConfig = useMemo(
-    () => ({
-      ...settings.aiGenConfig,
-      additionalDescription: projectImageAdditionalDescription,
-    }),
-    [projectImageAdditionalDescription, settings.aiGenConfig],
-  );
-
-  const setAiGenConfig = useCallback<
-    React.Dispatch<React.SetStateAction<typeof aiGenConfig>>
-  >(
-    (value) => {
-      const prev = aiGenConfig;
-      const next = typeof value === "function" ? value(prev) : value;
-
-      if (
-        next.targetDuration !== prev.targetDuration ||
-        next.desiredImageCountEnabled !== prev.desiredImageCountEnabled ||
-        next.desiredImageCountMin !== prev.desiredImageCountMin ||
-        next.desiredImageCountMax !== prev.desiredImageCountMax ||
-        next.imageParallelism !== prev.imageParallelism ||
-        next.outputLanguage !== prev.outputLanguage
-      ) {
-        settings.setAiGenConfig((current) => ({
-          ...current,
-          targetDuration: next.targetDuration,
-          desiredImageCountEnabled: next.desiredImageCountEnabled,
-          desiredImageCountMin: next.desiredImageCountMin,
-          desiredImageCountMax: next.desiredImageCountMax,
-          imageParallelism: next.imageParallelism,
-          outputLanguage: next.outputLanguage,
-        }));
-      }
-
-      if (!projectSession.project) {
-        return;
-      }
-
-      if (next.additionalDescription !== prev.additionalDescription) {
-        projectSession.applyProjectUpdate((project) => ({
-          ...project,
-          config: {
-            ...(project.config ?? {}),
-            imageSearch: {
-              ...(project.config?.imageSearch &&
-              typeof project.config.imageSearch === "object"
-                ? project.config.imageSearch
-                : {}),
-              additionalDescription: next.additionalDescription,
-            },
-          },
-        }));
-      }
-    },
-    [aiGenConfig, projectSession, settings],
-  );
-
   const aiStudio = useAIStudio({
-    aiGenConfig,
-    aspectRatio: projectSession.aspectRatio,
     applyProjectUpdate: projectSession.applyProjectUpdate,
     audioGenParams: settings.audioGenParams,
     captionParams: settings.captionParams,
-    captionRewriteConfig: settings.captionRewriteConfig,
     currentTime: playback.currentTime,
     project: projectSession.project,
     selectedElementData,
     selectedIds,
-    setAiGenConfig,
     setAudioGenParams: settings.setAudioGenParams,
     setCaptionParams: settings.setCaptionParams,
     setProject: projectSession.setProject,
@@ -287,6 +212,7 @@ const App = () => {
       project: projectSession.project,
       redoProjectChange: projectSession.redoProjectChange,
       recentProjects: projectSession.recentProjects,
+      refreshProject: handleRefreshProject,
       resetProjectHistory: projectSession.resetProjectHistory,
       saveStatus: projectSession.saveStatus,
       setAspectRatio: projectSession.setAspectRatio,
@@ -319,32 +245,22 @@ const App = () => {
 
   useEffect(() => {
     useSettingsStore.getState().syncSettings({
-      aiGenConfig,
       audioGenParams: settings.audioGenParams,
       captionParams: settings.captionParams,
       editorLayout: settings.editorLayout,
       exportDefaults: settings.exportDefaults,
-      featureConfig: settings.featureConfig,
-      handleAddProvider: settings.handleAddProvider,
       handleSaveSettings: settings.handleSaveSettings,
       isSettingsModalOpen: settings.isSettingsModalOpen,
-      providers: settings.providers,
-      setAiGenConfig,
       setAudioGenParams: settings.setAudioGenParams,
       setCaptionParams: settings.setCaptionParams,
       setEditorLayout: settings.setEditorLayout,
       setExportDefaults: settings.setExportDefaults,
-      setFeatureConfig: settings.setFeatureConfig,
       setIsSettingsModalOpen: settings.setIsSettingsModalOpen,
-      setProviders: settings.setProviders,
-      setSettingsTab: settings.setSettingsTab,
       setUiLanguage: settings.setUiLanguage,
-      settingsTab: settings.settingsTab,
       settingsToast: settings.settingsToast,
       uiLanguage: settings.uiLanguage,
-      updateProvider: settings.updateProvider,
     });
-  }, [aiGenConfig, setAiGenConfig, settings]);
+  }, [settings]);
 
   useEffect(() => {
     if (!setProjectSessionExportSettings) {
@@ -393,59 +309,22 @@ const App = () => {
   useEffect(() => {
     useAiStudioStore.getState().syncAiStudio({
       activeAiFeature: aiStudio.activeAiFeature,
-      aiSuggestions: aiStudio.aiSuggestions,
       aiTaskError: aiStudio.aiTaskError,
-      cancelAndCloseImageFeature: aiStudio.cancelAndCloseImageFeature,
-      canRewriteCaptions: aiStudio.canRewriteCaptions,
       cancelExtractTask: aiStudio.cancelExtractTask,
       cancelVoiceTask: aiStudio.cancelVoiceTask,
-      captionRewriteItems: aiStudio.captionRewriteItems,
-      captionRewriteScriptDraft: aiStudio.captionRewriteScriptDraft,
-      captionRewriteStatusMessage: aiStudio.captionRewriteStatusMessage,
-      captionRewriteSrtDraft: aiStudio.captionRewriteSrtDraft,
       captionStatusMessage: aiStudio.captionStatusMessage,
-      closeAiFeature: aiStudio.closeAiFeature,
       extractSourceName: aiStudio.extractSourceName,
       extractSourcePath: aiStudio.extractSourcePath,
       extractStatusMessage: aiStudio.extractStatusMessage,
       handleAITask: aiStudio.handleAITask,
-      handleAcceptAllCaptionRewriteItems:
-        aiStudio.handleAcceptAllCaptionRewriteItems,
-      handleAcceptAllSuggestions: aiStudio.handleAcceptAllSuggestions,
-      handleCancelImageGeneration: aiStudio.handleCancelImageGeneration,
-      handleCancelImageItem: aiStudio.handleCancelImageItem,
-      handleCaptionRewriteStatusChange:
-        aiStudio.handleCaptionRewriteStatusChange,
-      handleCloseImageConfirmCancel: aiStudio.handleCloseImageConfirmCancel,
-      handleImportCaptionRewriteItems: aiStudio.handleImportCaptionRewriteItems,
-      handleImportSuggestions: aiStudio.handleImportSuggestions,
-      handleRejectAllCaptionRewriteItems:
-        aiStudio.handleRejectAllCaptionRewriteItems,
-      handleRejectAllSuggestions: aiStudio.handleRejectAllSuggestions,
-      handleRetryImageItem: aiStudio.handleRetryImageItem,
       handleSelectExtractSource: aiStudio.handleSelectExtractSource,
-      handleSuggestionStatusChange: aiStudio.handleSuggestionStatusChange,
-      imageGenerationItems: aiStudio.imageGenerationItems,
-      imageGenerationJobId: aiStudio.imageGenerationJobId,
-      imageGenerationPhase: aiStudio.imageGenerationPhase,
-      imagePromptDraft: aiStudio.imagePromptDraft,
-      imageSummaryFailedItems: aiStudio.imageSummaryFailedItems,
       isAudioSelected: aiStudio.isAudioSelected,
       isCaptionGenerating: aiStudio.isCaptionGenerating,
-      isCaptionRewriteRunning: aiStudio.isCaptionRewriteRunning,
       isExtractRunning: aiStudio.isExtractRunning,
-      isImageGenerating: aiStudio.isImageGenerating,
       isProcessingAI: aiStudio.isProcessingAI,
       isVoiceGenerating: aiStudio.isVoiceGenerating,
       openAiFeature: aiStudio.openAiFeature,
-      pendingCloseAfterCancel: aiStudio.pendingCloseAfterCancel,
-      refillCaptionRewriteDrafts: aiStudio.refillCaptionRewriteDrafts,
       requestCloseAiFeature: aiStudio.requestCloseAiFeature,
-      reviewTask: aiStudio.reviewTask,
-      setCaptionRewriteScriptDraft: aiStudio.setCaptionRewriteScriptDraft,
-      setCaptionRewriteSrtDraft: aiStudio.setCaptionRewriteSrtDraft,
-      setImagePromptDraft: aiStudio.setImagePromptDraft,
-      showCloseImageConfirm: aiStudio.showCloseImageConfirm,
       voiceStatusMessage: aiStudio.voiceStatusMessage,
     });
   }, [aiStudio]);
@@ -465,6 +344,12 @@ const App = () => {
     playback.resetPlayback();
     resetTransientTimelineState();
     await projectSession.handleLoadProject();
+  }
+
+  async function handleRefreshProject() {
+    playback.resetPlayback();
+    resetTransientTimelineState();
+    await projectSession.refreshProject();
   }
 
   async function handleOpenRecentProject(
@@ -762,20 +647,10 @@ const App = () => {
       <SettingsModal
         isOpen={settings.isSettingsModalOpen}
         onClose={() => settings.setIsSettingsModalOpen(false)}
-        settingsTab={settings.settingsTab}
-        setSettingsTab={settings.setSettingsTab}
-        providers={settings.providers}
-        setProviders={settings.setProviders}
-        featureConfig={settings.featureConfig}
-        setFeatureConfig={settings.setFeatureConfig}
-        aiGenConfig={aiGenConfig}
-        setAiGenConfig={setAiGenConfig}
         aspectRatio={projectSession.aspectRatio}
         setAspectRatio={projectSession.setAspectRatio}
         uiLanguage={settings.uiLanguage}
         setUiLanguage={settings.setUiLanguage}
-        onAddProvider={settings.handleAddProvider}
-        onUpdateProvider={settings.updateProvider}
         onSave={settings.handleSaveSettings}
       />
 
@@ -790,80 +665,18 @@ const App = () => {
         setAudioGenParams={settings.setAudioGenParams}
         captionParams={settings.captionParams}
         setCaptionParams={settings.setCaptionParams}
-        captionRewriteConfig={settings.captionRewriteConfig}
-        setCaptionRewriteConfig={settings.setCaptionRewriteConfig}
-        aiGenConfig={aiGenConfig}
-        setAiGenConfig={setAiGenConfig}
         onAITask={aiStudio.handleAITask}
         extractSourcePath={aiStudio.extractSourcePath}
         extractSourceName={aiStudio.extractSourceName}
         extractStatusMessage={aiStudio.extractStatusMessage}
         captionStatusMessage={aiStudio.captionStatusMessage}
         isCaptionGenerating={aiStudio.isCaptionGenerating}
-        captionRewriteStatusMessage={aiStudio.captionRewriteStatusMessage}
-        isCaptionRewriteRunning={aiStudio.isCaptionRewriteRunning}
         isExtractRunning={aiStudio.isExtractRunning}
         isVoiceGenerating={aiStudio.isVoiceGenerating}
         onSelectExtractSource={aiStudio.handleSelectExtractSource}
         onCancelExtract={aiStudio.cancelExtractTask}
         onCancelVoice={aiStudio.cancelVoiceTask}
-        imagePromptDraft={aiStudio.imagePromptDraft}
-        setImagePromptDraft={aiStudio.setImagePromptDraft}
-        projectAssets={(project.assets ?? []).filter(
-          (asset) => asset.kind === "image",
-        )}
-        sceneReferencesEnabled={aiStudio.sceneReferencesEnabled}
-        characterReferencesEnabled={aiStudio.characterReferencesEnabled}
-        sceneReferences={aiStudio.sceneReferences}
-        characterReferences={aiStudio.characterReferences}
-        onSceneReferencesEnabledChange={aiStudio.setSceneReferencesEnabled}
-        onCharacterReferencesEnabledChange={
-          aiStudio.setCharacterReferencesEnabled
-        }
-        onAddReferenceAssets={aiStudio.addReferenceAssetIds}
-        onRemoveReference={aiStudio.removeReference}
-        onCharacterReferenceNameChange={aiStudio.updateCharacterReferenceName}
-        onUploadImageReferences={aiStudio.uploadImageReferences}
-        referenceGenerationJobs={aiStudio.referenceGenerationJobs}
-        onStartReferenceImageGeneration={aiStudio.startReferenceImageGeneration}
-        onCancelReferenceImageGeneration={
-          aiStudio.cancelReferenceImageGeneration
-        }
-        onDismissReferenceGenerationJob={aiStudio.dismissReferenceGenerationJob}
-        captionRewriteScriptDraft={aiStudio.captionRewriteScriptDraft}
-        setCaptionRewriteScriptDraft={aiStudio.setCaptionRewriteScriptDraft}
-        captionRewriteSrtDraft={aiStudio.captionRewriteSrtDraft}
-        setCaptionRewriteSrtDraft={aiStudio.setCaptionRewriteSrtDraft}
-        onRefillCaptionRewriteDrafts={aiStudio.refillCaptionRewriteDrafts}
         voiceStatusMessage={aiStudio.voiceStatusMessage}
-        suggestions={aiStudio.aiSuggestions}
-        imageGenerationItems={aiStudio.imageGenerationItems}
-        imageGenerationJobId={aiStudio.imageGenerationJobId}
-        imageGenerationPhase={aiStudio.imageGenerationPhase}
-        summaryFailedItems={aiStudio.imageSummaryFailedItems}
-        isImageGenerating={aiStudio.isImageGenerating}
-        pendingCloseAfterCancel={aiStudio.pendingCloseAfterCancel}
-        captionRewriteItems={aiStudio.captionRewriteItems}
-        canRewriteCaptions={aiStudio.canRewriteCaptions}
-        reviewTask={aiStudio.reviewTask}
-        onSuggestionStatusChange={aiStudio.handleSuggestionStatusChange}
-        onAcceptAllSuggestions={aiStudio.handleAcceptAllSuggestions}
-        onRejectAllSuggestions={aiStudio.handleRejectAllSuggestions}
-        onImportSuggestions={aiStudio.handleImportSuggestions}
-        onCancelImageGeneration={aiStudio.handleCancelImageGeneration}
-        onCancelImageItem={aiStudio.handleCancelImageItem}
-        onRetryImageItem={aiStudio.handleRetryImageItem}
-        isCloseConfirmOpen={aiStudio.showCloseImageConfirm}
-        onCloseConfirmCancel={aiStudio.handleCloseImageConfirmCancel}
-        onCloseConfirmAccept={aiStudio.cancelAndCloseImageFeature}
-        onCaptionRewriteStatusChange={aiStudio.handleCaptionRewriteStatusChange}
-        onAcceptAllCaptionRewriteItems={
-          aiStudio.handleAcceptAllCaptionRewriteItems
-        }
-        onRejectAllCaptionRewriteItems={
-          aiStudio.handleRejectAllCaptionRewriteItems
-        }
-        onImportCaptionRewriteItems={aiStudio.handleImportCaptionRewriteItems}
         aiTaskError={aiStudio.aiTaskError}
       />
 
