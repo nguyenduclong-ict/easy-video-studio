@@ -1,5 +1,5 @@
 import { Cpu, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import "./App.css";
 import {
   AIStudioModal,
@@ -24,6 +24,7 @@ import {
   useLibraryManager,
   usePlaybackController,
   useProjectSession,
+  useRuntimePreparation,
   useTimeline,
   useTimelineViewportController,
   useTimelineDnd,
@@ -79,9 +80,11 @@ const App = () => {
   const aiMenuRef = useRef<HTMLDivElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement | null>(null);
   const tracksContainerRef = useRef<HTMLDivElement | null>(null);
-
   const settings = useEditorSettings();
-  const projectSession = useProjectSession();
+  const runtimePreparation = useRuntimePreparation();
+  const projectSession = useProjectSession({
+    prepareRuntime: runtimePreparation.prepareRuntime,
+  });
   const project = projectSession.project;
   const projectId = projectSession.project?.id;
   const setProjectSessionExportSettings = projectSession.setExportSettings;
@@ -167,6 +170,7 @@ const App = () => {
     audioGenParams: settings.audioGenParams,
     captionParams: settings.captionParams,
     currentTime: playback.currentTime,
+    prepareRuntime: runtimePreparation.prepareRuntime,
     project: projectSession.project,
     selectedElementData,
     selectedIds,
@@ -212,7 +216,6 @@ const App = () => {
       project: projectSession.project,
       redoProjectChange: projectSession.redoProjectChange,
       recentProjects: projectSession.recentProjects,
-      refreshProject: handleRefreshProject,
       resetProjectHistory: projectSession.resetProjectHistory,
       saveStatus: projectSession.saveStatus,
       setAspectRatio: projectSession.setAspectRatio,
@@ -329,10 +332,10 @@ const App = () => {
     });
   }, [aiStudio]);
 
-  function resetTransientTimelineState() {
+  const resetTransientTimelineState = useCallback(() => {
     useTimelineEditorStore.getState().resetTransientTimelineState();
     timelineDnd.clearTimelineOverlays();
-  }
+  }, [timelineDnd]);
 
   async function handleStartNewProject() {
     playback.resetPlayback();
@@ -346,11 +349,17 @@ const App = () => {
     await projectSession.handleLoadProject();
   }
 
-  async function handleRefreshProject() {
+  const handleRefreshProject = useCallback(async () => {
     playback.resetPlayback();
     resetTransientTimelineState();
     await projectSession.refreshProject();
-  }
+  }, [playback, projectSession, resetTransientTimelineState]);
+
+  useEffect(() => {
+    useProjectSessionStore.getState().syncProjectSession({
+      refreshProject: handleRefreshProject,
+    });
+  }, [handleRefreshProject]);
 
   async function handleOpenRecentProject(
     projData: Parameters<typeof projectSession.openRecentProject>[0],
@@ -525,8 +534,6 @@ const App = () => {
         setNewProjectName={projectSession.setNewProjectName}
         newProjectPath={projectSession.newProjectPath}
         setNewProjectPath={projectSession.setNewProjectPath}
-        newProjectRatio={projectSession.newProjectRatio}
-        setNewProjectRatio={projectSession.setNewProjectRatio}
         recentProjects={projectSession.recentProjects}
         isCreatingProject={projectSession.isCreatingProject}
       />
@@ -689,6 +696,45 @@ const App = () => {
           spinnerClassName="shadow-[0_0_100px_rgba(236,72,153,0.3)]"
         />
       )}
+
+      {runtimePreparation.runtimePreparation.isPreparing ? (
+        <BlockingOverlay
+          icon={RefreshCw}
+          iconClassName="text-sky-400 animate-spin"
+          message={runtimePreparation.runtimePreparation.message}
+          progressPercent={runtimePreparation.runtimePreparation.percent}
+          showWindowChrome={
+            runtimePreparation.runtimePreparation.feature === "startup"
+          }
+          secondaryMessage={
+            runtimePreparation.runtimePreparation.totalBytes &&
+            runtimePreparation.runtimePreparation.downloadedBytes != null
+              ? t("Downloading {{downloaded}} / {{total}} MB", {
+                  downloaded: (
+                    runtimePreparation.runtimePreparation.downloadedBytes /
+                    (1024 * 1024)
+                  ).toFixed(1),
+                  total: (
+                    runtimePreparation.runtimePreparation.totalBytes /
+                    (1024 * 1024)
+                  ).toFixed(1),
+                })
+              : runtimePreparation.runtimePreparation.feature === "startup"
+                ? t("Initializing application dependencies...")
+                : runtimePreparation.runtimePreparation.feature === "stt"
+                  ? t("Preparing speech-to-text dependencies...")
+                  : t("Preparing render dependencies...")
+          }
+          actionLabel={t("Cancel")}
+          onAction={() => {
+            void runtimePreparation
+              .cancelRuntimePreparation()
+              .catch((error) => {
+                alert(String(error));
+              });
+          }}
+        />
+      ) : null}
 
       {projectSession.isRendering && !projectSession.isExportModalOpen && (
         <BlockingOverlay

@@ -23,6 +23,7 @@ torch = {version = "2.5.1+cu121", source = "pytorch-cu121"}
 poethepoet = "*"
 ruff = "^0.15.7"
 pyrefly = "^0.58.0"
+pyinstaller = "^6.19.0"
 
 [[tool.poetry.source]]
 name = "pytorch-cu121"
@@ -38,7 +39,7 @@ dev = "python scripts/dev.py"
 build = "python scripts/build.py"
 re-index = "npx gitnexus analyze . --embeddings"
 lint = "ruff check . --fix"
-typecheck = "pyrefly check ."
+typecheck = "pyrefly check src scripts"
 format = "ruff format ."
 
 [tool.pyrefly]

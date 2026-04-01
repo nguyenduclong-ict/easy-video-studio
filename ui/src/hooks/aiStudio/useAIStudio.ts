@@ -7,6 +7,7 @@ import type {
   Project,
   ProjectElement,
   ProjectUpdateOptions,
+  RuntimeFeature,
 } from "../../types";
 import { createDefaultCaptionStyle } from "../../utils/captions";
 import { getElementAssetPath } from "../../utils/projectAssets";
@@ -28,6 +29,10 @@ interface UseAIStudioOptions {
   setAudioGenParams: Dispatch<SetStateAction<AudioGenParams>>;
   setCaptionParams: Dispatch<SetStateAction<CaptionParams>>;
   setProject: Dispatch<SetStateAction<Project | null>>;
+  prepareRuntime?: (
+    feature: RuntimeFeature,
+    modelName?: string,
+  ) => Promise<void>;
 }
 
 export function useAIStudio({
@@ -41,6 +46,7 @@ export function useAIStudio({
   setAudioGenParams,
   setCaptionParams,
   setProject,
+  prepareRuntime,
 }: UseAIStudioOptions) {
   const { t } = useI18n();
   const [activeAiFeature, setActiveAiFeature] = useState<AiFeature | null>(
@@ -137,6 +143,7 @@ export function useAIStudio({
           audioGenParams.voice,
           audioGenParams.speed,
           audioGenParams.pitch,
+          audioGenParams.volume,
         );
         return;
       }
@@ -146,6 +153,7 @@ export function useAIStudio({
         if (!selectedPath) {
           throw new Error(t("Please choose an input audio or video file."));
         }
+        await prepareRuntime?.("stt", captionParams.model);
         await startExtractTask(
           selectedPath,
           captionParams.language,
@@ -164,6 +172,7 @@ export function useAIStudio({
         );
       }
 
+      await prepareRuntime?.("stt", captionParams.model);
       setIsCaptionGenerating(true);
       setCaptionStatusMessage(
         t("Generating captions from the selected audio..."),

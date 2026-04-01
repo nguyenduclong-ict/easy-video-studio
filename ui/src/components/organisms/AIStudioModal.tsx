@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FileAudio, LoaderCircle, MessageSquare, Mic2 } from "lucide-react";
 import { pyApi } from "../../api";
-import { Button, ModalFrame, Select } from "../atoms";
+import { AppSelect, Button, ModalFrame, Select } from "../atoms";
 import { PromptSection } from "../molecules";
 import type { TtsVoiceOption } from "../../types";
 import type {
@@ -58,6 +58,11 @@ const fallbackVoiceOptions: TtsVoiceOption[] = [
     locale: "vi-VN",
   },
 ];
+
+function formatVoiceDisplayName(shortName: string) {
+  const match = shortName.match(/^[a-z]{2}-[A-Z]{2}-(.+?)(?:Neural)?$/);
+  return match?.[1] || shortName;
+}
 
 const AIStudioModal: React.FC<AIStudioModalProps> = ({
   activeFeature,
@@ -158,12 +163,25 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
     value: voice.shortName,
   }));
 
+  console.log("TTS Voice Options:", voiceOptions);
+
+  const compactVoiceOptions = voiceOptions.map((option) => ({
+    ...option,
+    label: option.label
+      .replace("Microsoft ", "")
+      .replace(" Online (Natural) ", " "),
+  }));
+
   if (
     audioGenParams.voice &&
     !voiceOptions.some((option) => option.value === audioGenParams.voice)
   ) {
     voiceOptions.unshift({
       label: audioGenParams.voice,
+      value: audioGenParams.voice,
+    });
+    compactVoiceOptions.unshift({
+      label: formatVoiceDisplayName(audioGenParams.voice),
       value: audioGenParams.voice,
     });
   }
@@ -342,7 +360,7 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
             }
           >
             <div className="grid grid-cols-2 gap-2">
-              <Select
+              <AppSelect
                 label={t("Voice")}
                 value={audioGenParams.voice}
                 onChange={(e) =>
@@ -352,9 +370,11 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                   }))
                 }
                 disabled={isVoiceGenerating}
-                options={voiceOptions}
+                loading={isLoadingTtsVoices}
+                placeholder={t("Loading voices...")}
+                options={compactVoiceOptions}
               />
-              <Select
+              <AppSelect
                 label={t("Speech rate")}
                 value={audioGenParams.speed}
                 onChange={(e) =>
@@ -392,6 +412,27 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 }
                 disabled={isVoiceGenerating}
                 className="h-1 w-full cursor-pointer appearance-none rounded-lg bg-slate-900 accent-blue-500"
+              />
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center justify-between text-[8px] font-bold uppercase text-slate-500">
+                <span>{t("Volume")}</span>
+                <span>{audioGenParams.volume}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="150"
+                step="1"
+                value={audioGenParams.volume}
+                onChange={(e) =>
+                  setAudioGenParams((prev) => ({
+                    ...prev,
+                    volume: Number.parseInt(e.target.value, 10),
+                  }))
+                }
+                disabled={isVoiceGenerating}
+                className="h-1 w-full cursor-pointer appearance-none rounded-lg bg-slate-900 accent-pink-500"
               />
             </div>
             {isVoiceGenerating ? (

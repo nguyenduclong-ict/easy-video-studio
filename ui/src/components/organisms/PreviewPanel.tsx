@@ -82,22 +82,75 @@ function getCaptionVisibleWordCount(
   );
 }
 
-function getTransitionOpacity(
+function getTransitionStrength(
   currentTime: number,
   start: number,
   end: number,
+  edge: "start" | "end",
   duration?: number,
 ) {
   if (!duration || duration <= 0) {
     return 1;
   }
-  if (currentTime <= start + duration) {
+  if (edge === "start" && currentTime <= start + duration) {
     return Math.max(0, Math.min(1, (currentTime - start) / duration));
   }
-  if (currentTime >= end - duration) {
+  if (edge === "end" && currentTime >= end - duration) {
     return Math.max(0, Math.min(1, (end - currentTime) / duration));
   }
   return 1;
+}
+
+function getVisualTransitionFactors(
+  visual: ProjectElement | null | undefined,
+  currentTime: number,
+) {
+  if (!visual) {
+    return { opacity: 1, brightness: 1, translateXPct: 0 };
+  }
+  let opacity = 1;
+  let brightness = 1;
+  let translateXPct = 0;
+  const startTransition = visual.transitionStart;
+  const endTransition = visual.transitionEnd;
+
+  if (startTransition && typeof startTransition.duration === "number") {
+    const strength = getTransitionStrength(
+      currentTime,
+      visual.start,
+      visual.end,
+      "start",
+      startTransition.duration,
+    );
+    const transitionType = (startTransition.type ?? "").toLowerCase();
+    if (transitionType === "fade") {
+      brightness = Math.min(brightness, strength);
+    } else if (transitionType === "slide") {
+      translateXPct += -(1 - strength) * 100;
+    } else {
+      opacity = Math.min(opacity, strength);
+    }
+  }
+
+  if (endTransition && typeof endTransition.duration === "number") {
+    const strength = getTransitionStrength(
+      currentTime,
+      visual.start,
+      visual.end,
+      "end",
+      endTransition.duration,
+    );
+    const transitionType = (endTransition.type ?? "").toLowerCase();
+    if (transitionType === "fade") {
+      brightness = Math.min(brightness, strength);
+    } else if (transitionType === "slide") {
+      translateXPct += (1 - strength) * 100;
+    } else {
+      opacity = Math.min(opacity, strength);
+    }
+  }
+
+  return { opacity, brightness, translateXPct };
 }
 
 function setMediaCurrentTime(media: HTMLMediaElement, nextTime: number) {
@@ -345,38 +398,31 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     activeDraftLayout.elementId === activeVisual.id
       ? activeDraftLayout.layout
       : activeVisual?.style?.layout;
-  const transitionOpacity = activeVisual
-    ? Math.min(
-        activeVisual.transitionStart
-          ? getTransitionOpacity(
-              previewTime,
-              activeVisual.start,
-              activeVisual.end,
-              activeVisual.transitionStart.duration,
-            )
-          : 1,
-        activeVisual.transitionEnd
-          ? getTransitionOpacity(
-              previewTime,
-              activeVisual.start,
-              activeVisual.end,
-              activeVisual.transitionEnd.duration,
-            )
-          : 1,
-      )
-    : 1;
+  const transitionFactors = getVisualTransitionFactors(
+    activeVisual,
+    previewTime,
+  );
   const activeVisualEffects = activeVisual
     ? getActiveEffectElementsAtTime(
         getEffectElementsForVisual(elements, activeVisual),
         previewTime,
       )
     : [];
+  const basePreviewStyle = composePreviewEffectStyle(
+    activeVisualEffects,
+    activeVisual ? previewTime - activeVisual.start : 0,
+  );
   const visualStyle = {
-    ...composePreviewEffectStyle(
-      activeVisualEffects,
-      activeVisual ? previewTime - activeVisual.start : 0,
-    ),
-    opacity: transitionOpacity,
+    ...basePreviewStyle,
+    transform:
+      Math.abs(transitionFactors.translateXPct) > 0.001
+        ? `${basePreviewStyle.transform ? `${basePreviewStyle.transform} ` : ""}translateX(${transitionFactors.translateXPct.toFixed(3)}%)`
+        : basePreviewStyle.transform,
+    opacity: transitionFactors.opacity,
+    filter:
+      transitionFactors.brightness < 0.999
+        ? `${basePreviewStyle.filter ? `${basePreviewStyle.filter} ` : ""}brightness(${transitionFactors.brightness.toFixed(4)})`
+        : basePreviewStyle.filter,
   };
   const activeVideoMedia =
     activeVideo != null ? mediaElements[activeVideo.id] : undefined;

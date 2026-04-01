@@ -3,9 +3,9 @@ import os
 import uuid
 
 import edge_tts
-from moviepy import AudioFileClip
 
 from src.core.env import TEMP_DIR
+from src.core.runtime import ensure_ffmpeg
 
 
 _VOICE_CACHE: list[dict] | None = None
@@ -17,6 +17,16 @@ def _build_progress_payload(stage: str, message_key: str) -> dict[str, str]:
         "stage": stage,
         "message": message_key,
         "messageKey": message_key,
+    }
+
+
+def _build_runtime_progress_payload(payload: dict) -> dict[str, str]:
+    message = str(payload.get("messageKey") or payload.get("message") or "")
+    return {
+        "type": "progress",
+        "stage": str(payload.get("stage") or "preparing"),
+        "message": message,
+        "messageKey": message,
     }
 
 
@@ -103,6 +113,8 @@ def generate_speech(
         asyncio.run(_generate_speech_async(text, voice, speed, pitch, output_path))
         duration = 0.0
         try:
+            from moviepy import AudioFileClip
+
             clip = AudioFileClip(output_path)
             duration = float(clip.duration or 0)
             clip.close()
@@ -130,6 +142,12 @@ def run_voice_generation_job(
     try:
         result_queue.put(
             _build_progress_payload("starting", "Preparing voice-over generation...")
+        )
+        ensure_ffmpeg(
+            progress_callback=lambda payload: result_queue.put(
+                _build_runtime_progress_payload(payload)
+            ),
+            feature="tts",
         )
         result_queue.put(
             _build_progress_payload("generating", "Generating voice-over file...")

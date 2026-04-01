@@ -22,6 +22,23 @@ def get_app_data_dir() -> str:
     return os.path.join(base_dir, app_folder)
 
 
+def get_runtime_cache_dir() -> str:
+    """Return a local-machine cache directory for lazy runtime artifacts."""
+    if sys.platform == "win32":
+        base_dir = os.environ.get("LOCALAPPDATA") or os.environ.get(
+            "APPDATA", os.path.expanduser("~")
+        )
+    elif sys.platform == "darwin":
+        base_dir = os.path.expanduser("~/Library/Caches")
+    else:
+        base_dir = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+
+    runtime_folder = (
+        "EasyVideoStudio" if MODE == "production" else "EasyVideoStudio.dev"
+    )
+    return os.path.join(base_dir, runtime_folder, "runtime")
+
+
 # Các thư mục con cố định
 APP_DATA_DIR = get_app_data_dir()
 TEMP_DIR = os.path.join(APP_DATA_DIR, "temp")
@@ -32,6 +49,11 @@ RECENT_PROJECTS_PATH = os.path.join(APP_DATA_DIR, "recent_projects.json")
 LIBRARY_DIR = os.path.join(APP_DATA_DIR, "library")
 LIBRARY_ASSETS_DIR = os.path.join(LIBRARY_DIR, "assets")
 LIBRARY_DB_PATH = os.path.join(LIBRARY_DIR, "library.json")
+RUNTIME_DIR = get_runtime_cache_dir()
+RUNTIME_ARTIFACTS_DIR = os.path.join(RUNTIME_DIR, "artifacts")
+RUNTIME_MODELS_DIR = os.path.join(RUNTIME_DIR, "models")
+RUNTIME_PACKAGES_DIR = os.path.join(RUNTIME_DIR, "packages")
+RUNTIME_MANIFEST_PATH = os.path.join(RUNTIME_DIR, "manifest.json")
 
 
 def ensure_directories():
@@ -43,6 +65,10 @@ def ensure_directories():
         PROJECTS_DIR,
         LIBRARY_DIR,
         LIBRARY_ASSETS_DIR,
+        RUNTIME_DIR,
+        RUNTIME_ARTIFACTS_DIR,
+        RUNTIME_MODELS_DIR,
+        RUNTIME_PACKAGES_DIR,
     ]:
         os.makedirs(d, exist_ok=True)
 

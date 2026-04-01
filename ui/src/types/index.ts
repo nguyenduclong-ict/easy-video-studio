@@ -167,3 +167,33 @@ export interface RecentProject {
   projectFilePath?: string;
   lastOpenedAt?: string;
 }
+
+export type RuntimeFeature = "startup" | "render" | "stt";
+
+export interface RuntimeArtifactStatus {
+  downloadUrl: string;
+  id: string;
+  installed: boolean;
+  installedPath?: string;
+  kind: string;
+  sha256?: string;
+  size?: number | null;
+  version: string;
+}
+
+export interface RuntimeFeatureStatus {
+  artifactIds: string[];
+  ready: boolean;
+}
+
+export interface RuntimeStatusPayload {
+  artifacts: RuntimeArtifactStatus[];
+  defaultModel: string;
+  features: Record<string, RuntimeFeatureStatus>;
+}
+
+export interface RuntimeStatusResponse {
+  success: boolean;
+  data?: RuntimeStatusPayload;
+  error?: string;
+}

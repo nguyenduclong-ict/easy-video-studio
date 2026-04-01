@@ -14,6 +14,12 @@ import numpy as np
 from moviepy import AudioFileClip, CompositeAudioClip, VideoClip, VideoFileClip
 from proglog import ProgressBarLogger
 
+from .animations import (
+    apply_frame_luma,
+    apply_frame_opacity,
+    offset_to_pixels,
+    resolve_visual_transition_factors,
+)
 from .caption import CaptionOverlay, build_caption_overlays
 from .common import (
     download_if_url,
@@ -24,7 +30,7 @@ from .common import (
     resolve_export_output_path,
     select_video_codec,
 )
-from .effect import (
+from .effects import (
     OpenCVEffectMetrics,
     alpha_blend_bgra,
     get_active_effects,
@@ -118,6 +124,8 @@ class VisualSource:
     effects: list[dict]
     z_index: int
     preview_scale: float
+    transition_start: dict[str, str | float] | None = None
+    transition_end: dict[str, str | float] | None = None
     image_bgra: np.ndarray | None = None
     video_clip: VideoFileClip | None = None
     static_frame_cache: np.ndarray | None = None
@@ -269,6 +277,20 @@ def _resolve_visual_timing(element: dict) -> tuple[float, float, float]:
     return (start, start + requested_duration, trim_start)
 
 
+def _resolve_transition_config(value: object) -> dict[str, str | float] | None:
+    """Normalize transition configs that affect visual alpha/luma/position."""
+    if not isinstance(value, dict):
+        return None
+    transition_type = str(value.get("type") or "").strip().lower()
+    if transition_type in {"", "none"}:
+        return None
+    raw_duration = value.get("duration")
+    duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else 0.0
+    if duration <= 0:
+        return None
+    return {"type": transition_type, "duration": duration}
+
+
 def _build_visual_sources(
     project: dict,
     elements: list[dict],
@@ -328,6 +350,8 @@ def _build_visual_sources(
             effects=effects,
             z_index=index,
             preview_scale=preview_scale,
+            transition_start=_resolve_transition_config(element.get("transitionStart")),
+            transition_end=_resolve_transition_config(element.get("transitionEnd")),
         )
         if source_type == "image":
             image_started_at = time.perf_counter()
@@ -637,8 +661,25 @@ def _compose_canvas(scene: Scene, timeline_time: float) -> np.ndarray:
         visual_elapsed_seconds,
         visual,
     ) in visual_results:
+        transition_factors = resolve_visual_transition_factors(
+            timeline_time=timeline_time,
+            start=visual.start,
+            end=visual.end,
+            transition_start=visual.transition_start,
+            transition_end=visual.transition_end,
+        )
+        frame_to_blend = apply_frame_luma(frame, transition_factors.luma)
+        frame_to_blend = apply_frame_opacity(frame_to_blend, transition_factors.opacity)
+        slide_offset_x = offset_to_pixels(
+            visual.layout["width"], transition_factors.slide_offset_ratio
+        )
         blend_started_at = time.perf_counter()
-        alpha_blend_bgra(canvas, frame, visual.layout["x"], visual.layout["y"])
+        alpha_blend_bgra(
+            canvas,
+            frame_to_blend,
+            visual.layout["x"] + slide_offset_x,
+            visual.layout["y"],
+        )
         blend_seconds = max(time.perf_counter() - blend_started_at, 0.0)
         visual_total_seconds += visual_elapsed_seconds
         visual_decode_seconds += decode_seconds

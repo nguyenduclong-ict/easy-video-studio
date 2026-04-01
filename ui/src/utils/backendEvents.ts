@@ -49,11 +49,20 @@ export function translateBackendEventError(
   t: TranslateFn,
   fallbackKey: string,
 ) {
+  const error = typeof detail?.error === "string" ? detail.error : null;
   const errorKey =
     typeof detail?.errorKey === "string" ? detail.errorKey : null;
   if (errorKey) {
-    return t(errorKey, readParams(detail?.errorParams));
+    const translated = t(errorKey, readParams(detail?.errorParams));
+    if (
+      error &&
+      error !== errorKey &&
+      (translated === errorKey || errorKey === fallbackKey)
+    ) {
+      return error;
+    }
+    return translated;
   }
 
-  return typeof detail?.error === "string" ? detail.error : t(fallbackKey);
+  return error ?? t(fallbackKey);
 }

@@ -1,80 +1,102 @@
-﻿# EASY VIDEO STUDIO - Tiến Độ Triển Khai
+# Easy Video Studio - Implementation Progress
 
-> **Ngày cập nhật:** 2026-03-29  
-> **Mục đích:** Theo dõi trạng thái triển khai thực tế so với đặc tả trong `docs/spec.md`.
+> Updated: 2026-03-31
+> Purpose: track what is already real in the codebase and what still remains
 
----
+## 1. Completed Recently
 
-## 1. Trạng thái triển khai (Spec vs Reality)
+The following items are now implemented and verified in the current codebase:
 
-### 1.1 Đã triển khai
+- backend-to-UI i18n support for async job messages
+- runtime dependency manager for heavy runtime assets
+- runtime status and preparation bridge APIs
+- frontend overlay for runtime preparation with progress and cancellation
+- lazy preparation of `ffmpeg`
+- lazy preparation of Whisper STT model files
+- `PyInstaller onedir` app bundle flow
+- `Inno Setup` installer flow
+- build metadata and runtime manifest generation during release build
 
-- Shell desktop với `pywebview` + IPC bridge frontend/backend.
-- Luồng project cơ bản: tạo project, save/load project, recent projects.
-- Cài đặt provider AI và mapping provider/model theo tính năng.
-- TTS (Edge-TTS) và STT (Whisper) tích hợp được vào workflow tạo nội dung.
-- AI search image/music + import asset vào project.
-- Timeline editing cơ bản (thêm/xóa/move/resize/split phần tử).
-- Snap timeline kiểu CapCut cho move/resize/drop asset.
-- Export MP4 cơ bản từ timeline hiện tại.
-- Preview media qua media server nội bộ (không phụ thuộc `file:///`).
-- Export caption đã chọn ra `.srt`.
-- Mô hình `project.assets[]` + `assetId` cho media trong project.
-- Tab `Assets` riêng cho project, hỗ trợ preview và drag/drop vào timeline.
-- Tab `Library` đã có thêm `Effects` và `Transitions`.
-- Transition đã chuyển sang model theo phần tử với `transitionStart` + `transitionEnd`.
-- 1 asset có thể được tái sử dụng bởi nhiều element để tránh copy file dư thừa.
-- Drag từ explorer/webview vào library/assets/timeline đã hỗ trợ upload bytes thay vì phụ thuộc path local.
-- Preview asset cho gallery + assets đã có modal riêng.
-- Gallery xóa asset có confirm popup custom.
-- Caption đã có bulk styling cho multi-select:
-  - background on/off
-  - background wrap
-  - color / font size / font family / text align
-  - text effect `full` / `word-by-word`
-- Preview `word-by-word` của caption đã được ổn định bằng token renderer để giữ wrap/layout không bị nhảy giữa các frame.
-- UI tạo phụ đề cho phép chọn model STT giống luồng transcript.
-- AI Studio đã được refactor thành menu `AI` trên title bar, mỗi feature có modal riêng.
-- Context menu timeline, marquee select, script panel layout và điều kiện hiện nút split đã được sửa để ổn định hơn.
-- Tối ưu render sidebar cho `Library` / `Assets` khi danh sách dài.
-- Bổ sung trim source cho audio/video:
-  - Hỗ trợ `sourceStart`, `sourceEnd` trong model dữ liệu.
-  - Split clip giữ đúng cửa sổ source.
-  - Kéo mép clip cập nhật thông số trim theo hành vi kiểu CapCut.
-- Property Inspector đã có field chỉnh `sourceStart/sourceEnd` cho audio/video.
-- Sửa lỗi text/encoding ở Property Inspector (font tiếng Việt hiển thị đúng).
+## 2. Current State By Area
 
-### 1.2 Triển khai một phần
+### App Architecture
 
-- Render transitions/effects: đã có nền tảng dùng được nhưng chưa đầy đủ mọi preset/case nâng cao.
-- Preview/playback: đã usable nhưng chưa phải playback engine hoàn chỉnh cho mọi edge case.
-- Bộ log debug playback/preview đã thêm, nhưng chưa chuẩn hóa thành hệ thống logging tập trung.
-- Confirm/preview modal đã được tinh chỉnh UI nhưng vẫn còn dư địa chuẩn hóa thành hệ thống popup thống nhất hơn.
+Stable:
 
-### 1.3 Chưa hoàn tất rõ ràng
+- `pywebview` desktop shell
+- React frontend
+- Python backend bridge
+- project-based local storage model
 
-- Bootstrap installer đầy đủ cho lần chạy đầu.
-- Pipeline đóng gói phát hành end-to-end (installer/release pipeline).
-- Nhiều hiệu ứng nâng cao và workflow nâng cao trong spec ban đầu.
+### Editing And Media
 
----
+Usable:
 
-## 2. Known limitations
+- project workflow
+- timeline editing
+- asset import and preview
+- caption editing
+- MP4 export
 
-- `render.py` chưa xử lý đầy đủ toàn bộ tổ hợp transition/effects/style như đặc tả lý tưởng.
-- Caption hiện chưa có text transition nâng cao theo token như fade/slide/pop từng từ.
-- Timeline snap hiện không có toggle magnet và chưa hỗ trợ group move phức tạp.
-- Transition theo phần tử đã thay transition track cũ, nên các preset nâng cao vẫn cần được hoàn thiện thêm ở renderer.
-- Chất lượng AI search vẫn phụ thuộc provider/model/API key và chất lượng nguồn URL bên ngoài.
-- Trong codebase vẫn có khả năng còn rải rác chuỗi text bị lỗi encoding ở các màn khác ngoài Property Inspector.
-- Build/packaging hiện còn phụ thuộc môi trường local, chưa có quy trình release chuẩn hóa.
+Needs more depth:
 
----
+- richer visual effects
+- more complete transition rendering
+- deeper playback accuracy and consistency
 
-## 3. Roadmap đề xuất (ngắn hạn)
+### AI Features
 
-1. Hoàn thiện renderer cho transition/effect/caption style còn thiếu, bao gồm text transition cho caption.
-2. Ổn định preview/playback để đồng nhất hơn với output render.
-3. Chuẩn hóa popup/modal và hệ interaction dùng chung trong UI.
-4. Chuẩn hóa logging + telemetry debug cho các luồng AI/preview/timeline.
-5. Hoàn thiện đóng gói phát hành và tài liệu vận hành/deploy.
+Working:
+
+- TTS
+- STT
+- AI media search
+- provider and model selection
+
+Still shallow in some areas:
+
+- provider-specific error normalization
+- richer retry and job diagnostics
+
+### Packaging
+
+Now implemented:
+
+- app bundle build through `PyInstaller.spec`
+- Windows installer through `installer/EasyVideoStudio.iss`
+- per-user install target
+- runtime cache separation from install folder
+
+Still pending:
+
+- CI/CD release pipeline
+- signing
+- update channel
+
+## 3. Known Limitations
+
+- packaged app size is still large because `torch` and `openai-whisper` remain bundled
+- runtime preparation is event-driven and cancellable, but not yet resumable across process restarts
+- the current runtime preparation flow validates and caches artifacts, but does not yet provide a full download queue manager
+- some renderer capabilities described in earlier planning docs are still only partially implemented
+- installer flow is Windows-only
+
+## 4. What Changed In The Docs Compared To Older Notes
+
+Older docs treated build and installer work as incomplete. That is no longer accurate.
+
+The codebase now has:
+
+- a real build pipeline in `scripts/build.py`
+- a real `PyInstaller.spec`
+- a real Inno Setup installer script
+- a real runtime dependency manager in `src/core/runtime.py`
+- a real frontend runtime preparation flow
+
+## 5. Recommended Next Milestones
+
+1. Reduce installer size by moving `torch` and possibly `openai-whisper` out of the packaged app
+2. Add release automation in CI for `build -> bundle -> installer`
+3. Improve renderer coverage for advanced transitions, effects, and caption animation
+4. Expand runtime preparation into a more resilient downloader with better resume behavior
+5. Add code signing and installer trust hardening for production release

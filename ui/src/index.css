@@ -199,9 +199,25 @@
 
   .custom-select-dark {
     @apply bg-slate-950 text-slate-400;
+    scrollbar-width: thin;
+    scrollbar-color: #334155 #020617;
   }
   .custom-select-dark option {
     @apply bg-slate-900 text-slate-50;
+  }
+  .custom-select-dark::-webkit-scrollbar {
+    width: 10px;
+  }
+  .custom-select-dark::-webkit-scrollbar-track {
+    background: #020617;
+  }
+  .custom-select-dark::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+    border-radius: 9999px;
+    border: 2px solid #020617;
+  }
+  .custom-select-dark::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #475569 0%, #334155 100%);
   }
 
   textarea.scrollbar {

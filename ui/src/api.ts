@@ -3,6 +3,8 @@ import type {
   Project,
   ProjectAsset,
   RecentProject,
+  RuntimeFeature,
+  RuntimeStatusResponse,
   TtsVoiceOption,
 } from "./types";
 
@@ -23,11 +25,36 @@ interface MediaServerInfoResponse {
   error?: string;
 }
 
+interface AppBootstrapState {
+  error?: string | null;
+  errorKey?: string | null;
+  feature?: string | null;
+  isPreparing: boolean;
+  isReady: boolean;
+  jobId: string;
+  message?: string | null;
+  messageKey?: string | null;
+  percent: number;
+}
+
 declare global {
   interface Window {
     pywebview?: {
       api: {
         get_app_info(): Promise<{ version: string; platform: string }>;
+        get_app_bootstrap_state(): Promise<{
+          success: boolean;
+          data?: AppBootstrapState;
+          error?: string;
+        }>;
+        get_runtime_status(modelName?: string): Promise<RuntimeStatusResponse>;
+        prepare_runtime(
+          feature: RuntimeFeature,
+          modelName?: string,
+        ): Promise<{ success: boolean; jobId?: string; error?: string }>;
+        cancel_runtime_prepare(
+          jobId: string,
+        ): Promise<{ success: boolean; error?: string }>;
         save_project(
           data: string,
         ): Promise<{ success: boolean; path?: string; error?: string }>;
@@ -298,6 +325,9 @@ export const pyApi = {
       error: "Bridge missing get_media_server_info/getMediaServerInfo",
     } satisfies MediaServerInfoResponse;
   },
+  async getAppBootstrapState() {
+    return await getBridgeApi().get_app_bootstrap_state();
+  },
   async getMediaDuration(path: string) {
     return await getBridgeApi().get_media_duration(path);
   },
@@ -371,6 +401,15 @@ export const pyApi = {
   },
   async getAppInfo() {
     return await getBridgeApi().get_app_info();
+  },
+  async getRuntimeStatus(modelName = "small") {
+    return await getBridgeApi().get_runtime_status(modelName);
+  },
+  async prepareRuntime(feature: RuntimeFeature, modelName = "small") {
+    return await getBridgeApi().prepare_runtime(feature, modelName);
+  },
+  async cancelRuntimePrepare(jobId: string) {
+    return await getBridgeApi().cancel_runtime_prepare(jobId);
   },
   async saveProject(projectState: Project | null) {
     return await getBridgeApi().save_project(JSON.stringify(projectState));

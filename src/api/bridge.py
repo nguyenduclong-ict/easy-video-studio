@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes
+import importlib
 import json
 import multiprocessing
 import os
@@ -13,11 +14,13 @@ import uuid
 
 import webview
 
-from src.api import render, stt, tts
-from src.core.env import OUTPUT_DIR, TEMP_DIR
+from src.api import stt, tts
 from src.core import library, project, subtitles
+from src.core.env import OUTPUT_DIR, TEMP_DIR
 from src.core.media_server import MediaServer
+from src.core.runtime import ensure_feature_ready, get_runtime_status
 from src.core.settings import get_settings, save_settings
+from src.utils.app_metadata import get_app_version
 
 
 def _get_dialog_kind(kind_name: str, legacy_name: str):
@@ -32,6 +35,10 @@ SAVE_DIALOG_KIND = _get_dialog_kind("SAVE", "SAVE_DIALOG")
 FOLDER_DIALOG_KIND = _get_dialog_kind("FOLDER", "FOLDER_DIALOG")
 
 
+def _get_render_api():
+    return importlib.import_module("src.api.render")
+
+
 def _run_export_video_job(
     project_json: str,
     config_json: str,
@@ -40,7 +47,10 @@ def _run_export_video_job(
     def progress_callback(payload: dict) -> None:
         result_queue.put({"type": "progress", "payload": payload})
 
-    result = render.render_video(project_json, config_json, progress_callback)
+    ensure_feature_ready("render", progress_callback=progress_callback)
+    result = _get_render_api().render_video(
+        project_json, config_json, progress_callback
+    )
     result_queue.put({"type": "result", "result": result})
 
 
@@ -77,16 +87,45 @@ def _resolve_export_temp_audio_path(
 
 
 class Api:
-    def __init__(self, media_server: MediaServer | None = None):
+    def __init__(
+        self,
+        media_server: MediaServer | None = None,
+        initial_runtime_ready: bool = True,
+        runtime_model_name: str = "small",
+    ):
         self._is_maximized = False
         self._restore_rect = None
         self._media_server = media_server
+        self._runtime_model_name = runtime_model_name
         self._stt_jobs: dict[str, dict] = {}
         self._stt_jobs_lock = threading.Lock()
         self._tts_jobs: dict[str, dict] = {}
         self._tts_jobs_lock = threading.Lock()
         self._export_jobs: dict[str, dict] = {}
         self._export_jobs_lock = threading.Lock()
+        self._runtime_prepare_jobs: dict[str, dict] = {}
+        self._runtime_prepare_jobs_lock = threading.Lock()
+        self._app_bootstrap_lock = threading.Lock()
+        self._app_bootstrap_state = {
+            "error": None,
+            "errorKey": None,
+            "feature": None,
+            "isPreparing": False,
+            "isReady": initial_runtime_ready,
+            "jobId": "app-runtime-bootstrap",
+            "message": (
+                "Environment ready."
+                if initial_runtime_ready
+                else "Preparing application environment..."
+            ),
+            "messageKey": (
+                "Environment ready."
+                if initial_runtime_ready
+                else "Preparing application environment..."
+            ),
+            "modelName": runtime_model_name,
+            "percent": 100 if initial_runtime_ready else 0,
+        }
 
     def _allow_media_path(self, path: str | None) -> None:
         if not self._media_server or not path:
@@ -127,6 +166,218 @@ class Api:
 
     def _emit_export_event(self, event_name: str, payload: dict) -> None:
         self._emit_frontend_event(event_name, payload)
+
+    def _emit_runtime_event(self, event_name: str, payload: dict) -> None:
+        self._emit_frontend_event(event_name, payload)
+
+    def _get_app_bootstrap_state(self) -> dict:
+        with self._app_bootstrap_lock:
+            return dict(self._app_bootstrap_state)
+
+    def _set_app_bootstrap_state(self, **updates) -> dict:
+        with self._app_bootstrap_lock:
+            self._app_bootstrap_state.update(updates)
+            return dict(self._app_bootstrap_state)
+
+    def _bootstrap_percent_for_feature(self, feature: str, percent: int | float) -> int:
+        ranges = {
+            "startup": (0, 20),
+            "render": (20, 40),
+            "stt-core": (40, 100),
+            "stt": (40, 100),
+        }
+        start, end = ranges.get(feature, (0, 100))
+        normalized = max(0, min(float(percent), 100.0))
+        return int(round(start + ((end - start) * normalized / 100.0)))
+
+    def _emit_app_bootstrap_event(self, event_name: str, payload: dict) -> None:
+        state = self._set_app_bootstrap_state(**payload)
+        self._emit_runtime_event(event_name, state)
+
+    def start_app_runtime_bootstrap(self):
+        state = self._get_app_bootstrap_state()
+        if state.get("isReady") is True:
+            return {"success": True, "alreadyReady": True}
+        if state.get("isPreparing") is True:
+            return {"success": True, "alreadyRunning": True}
+
+        started_state = self._set_app_bootstrap_state(
+            error=None,
+            errorKey=None,
+            feature="startup",
+            isPreparing=True,
+            isReady=False,
+            message="Preparing application environment...",
+            messageKey="Preparing application environment...",
+            percent=0,
+        )
+        self._emit_runtime_event("app-runtime-bootstrap-started", started_state)
+
+        def worker() -> None:
+            try:
+                for feature_name in ("startup", "render", "stt-core"):
+
+                    def progress_callback(
+                        payload: dict,
+                        active_feature: str = feature_name,
+                    ) -> None:
+                        percent = self._bootstrap_percent_for_feature(
+                            active_feature,
+                            payload.get("percent", 0),
+                        )
+                        self._emit_app_bootstrap_event(
+                            "app-runtime-bootstrap-progress",
+                            {
+                                "error": None,
+                                "errorKey": None,
+                                "feature": active_feature,
+                                "isPreparing": True,
+                                "isReady": False,
+                                "message": payload.get("message"),
+                                "messageKey": payload.get("messageKey"),
+                                "messageParams": payload.get("messageParams"),
+                                "percent": percent,
+                            },
+                        )
+
+                    ensure_feature_ready(
+                        feature_name,
+                        model_name=self._runtime_model_name,
+                        progress_callback=progress_callback,
+                    )
+
+                completed_state = self._set_app_bootstrap_state(
+                    error=None,
+                    errorKey=None,
+                    feature=None,
+                    isPreparing=False,
+                    isReady=True,
+                    message="Environment ready.",
+                    messageKey="Environment ready.",
+                    percent=100,
+                )
+                self._emit_runtime_event(
+                    "app-runtime-bootstrap-completed", completed_state
+                )
+            except BaseException as exc:
+                failed_state = self._set_app_bootstrap_state(
+                    error=str(exc),
+                    errorKey=str(exc),
+                    feature=None,
+                    isPreparing=False,
+                    isReady=False,
+                    message="Runtime preparation failed.",
+                    messageKey="Runtime preparation failed.",
+                    percent=0,
+                )
+                self._emit_runtime_event("app-runtime-bootstrap-failed", failed_state)
+
+        threading.Thread(
+            target=worker,
+            name="app-runtime-bootstrap",
+            daemon=True,
+        ).start()
+        return {"success": True}
+
+    def _watch_runtime_prepare_job(
+        self,
+        job_id: str,
+        worker_thread: threading.Thread,
+        result_queue: queue.Queue,
+    ) -> None:
+        final_result: dict | None = None
+
+        while True:
+            try:
+                message = result_queue.get(timeout=0.2)
+            except queue.Empty:
+                if worker_thread.is_alive():
+                    continue
+                with self._runtime_prepare_jobs_lock:
+                    job = self._runtime_prepare_jobs.get(job_id)
+                    if not job:
+                        return
+                    if job.get("cancelled"):
+                        break
+                final_result = {
+                    "success": False,
+                    "error": "Runtime preparation failed.",
+                    "errorKey": "Runtime preparation failed.",
+                }
+                break
+
+            if not isinstance(message, dict):
+                continue
+
+            message_type = message.get("type")
+            if message_type == "progress":
+                payload = message.get("payload")
+                if isinstance(payload, dict):
+                    self._emit_runtime_event(
+                        "runtime-prepare-progress",
+                        {
+                            "jobId": job_id,
+                            **payload,
+                        },
+                    )
+                continue
+
+            if message_type == "result":
+                payload = message.get("result")
+                final_result = payload if isinstance(payload, dict) else None
+                break
+
+        worker_thread.join(timeout=1)
+        with self._runtime_prepare_jobs_lock:
+            job = self._runtime_prepare_jobs.pop(job_id, None)
+        if not job:
+            return
+
+        if job.get("cancelled"):
+            self._emit_runtime_event(
+                "runtime-prepare-failed",
+                {
+                    "jobId": job_id,
+                    "feature": job.get("feature"),
+                    "error": "Runtime preparation was cancelled.",
+                    "errorKey": "Runtime preparation was cancelled.",
+                    "cancelled": True,
+                },
+            )
+            return
+
+        if final_result and final_result.get("success"):
+            self._emit_runtime_event(
+                "runtime-prepare-completed",
+                {
+                    "jobId": job_id,
+                    "feature": job.get("feature"),
+                    "message": "Environment ready.",
+                    "messageKey": "Environment ready.",
+                    "percent": 100,
+                    "artifacts": final_result.get("artifacts", []),
+                },
+            )
+            return
+
+        self._emit_runtime_event(
+            "runtime-prepare-failed",
+            {
+                "jobId": job_id,
+                "feature": job.get("feature"),
+                "error": (
+                    final_result.get("error")
+                    if isinstance(final_result, dict)
+                    else "Runtime preparation failed."
+                ),
+                "errorKey": (
+                    final_result.get("errorKey")
+                    if isinstance(final_result, dict)
+                    and isinstance(final_result.get("errorKey"), str)
+                    else "Runtime preparation failed."
+                ),
+            },
+        )
 
     def _watch_export_video_job(
         self,
@@ -470,7 +721,97 @@ class Api:
             webview.windows[0].destroy()
 
     def get_app_info(self):
-        return {"version": "0.1.0", "platform": sys.platform}
+        return {"version": get_app_version(), "platform": sys.platform}
+
+    def get_runtime_status(self, model_name: str = "small"):
+        try:
+            return get_runtime_status(model_name)
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
+    def get_app_bootstrap_state(self):
+        return {"success": True, "data": self._get_app_bootstrap_state()}
+
+    def prepare_runtime(self, feature: str, model_name: str = "small"):
+        if feature not in {"startup", "render", "stt"}:
+            return {
+                "success": False,
+                "error": f"Unsupported runtime feature: {feature}",
+            }
+
+        job_id = str(uuid.uuid4())
+        result_queue: queue.Queue = queue.Queue()
+        cancel_event = threading.Event()
+
+        def progress_callback(payload: dict) -> None:
+            result_queue.put({"type": "progress", "payload": payload})
+
+        def worker() -> None:
+            try:
+                result = ensure_feature_ready(
+                    feature,
+                    model_name=model_name,
+                    progress_callback=progress_callback,
+                    cancel_event=cancel_event,
+                )
+                result_queue.put({"type": "result", "result": result})
+            except BaseException as exc:
+                result_queue.put(
+                    {
+                        "type": "result",
+                        "result": {
+                            "success": False,
+                            "error": str(exc),
+                            "errorKey": str(exc),
+                        },
+                    }
+                )
+
+        worker_thread = threading.Thread(
+            target=worker,
+            name=f"runtime-prepare-{job_id}",
+            daemon=True,
+        )
+        with self._runtime_prepare_jobs_lock:
+            self._runtime_prepare_jobs[job_id] = {
+                "feature": feature,
+                "modelName": model_name,
+                "cancelEvent": cancel_event,
+                "workerThread": worker_thread,
+                "resultQueue": result_queue,
+                "cancelled": False,
+            }
+
+        self._emit_runtime_event(
+            "runtime-prepare-started",
+            {
+                "jobId": job_id,
+                "feature": feature,
+                "message": "Preparing environment...",
+                "messageKey": "Preparing environment...",
+                "percent": 0,
+            },
+        )
+        worker_thread.start()
+        watcher_thread = threading.Thread(
+            target=self._watch_runtime_prepare_job,
+            args=(job_id, worker_thread, result_queue),
+            name=f"runtime-watch-{job_id}",
+            daemon=True,
+        )
+        watcher_thread.start()
+        return {"success": True, "jobId": job_id}
+
+    def cancel_runtime_prepare(self, job_id: str):
+        with self._runtime_prepare_jobs_lock:
+            job = self._runtime_prepare_jobs.get(job_id)
+            if not job:
+                return {"success": False, "error": "Runtime prepare job not found."}
+            job["cancelled"] = True
+            cancel_event = job.get("cancelEvent")
+        if isinstance(cancel_event, threading.Event):
+            cancel_event.set()
+        return {"success": True}
 
     def open_file_dialog(self, file_types=None, allow_multiple: bool = False):
         if not webview.windows:
@@ -817,6 +1158,7 @@ class Api:
 
     def export_video(self, project_json: str, config_json: str):
         self._emit_export_event("export-video-started", {"percent": 0})
+        ensure_feature_ready("render")
 
         def progress_callback(payload: dict) -> None:
             stage = payload.get("stage")
@@ -827,15 +1169,18 @@ class Api:
             else:
                 self._emit_export_event("export-video-progress", payload)
 
-        return render.render_video(project_json, config_json, progress_callback)
+        return _get_render_api().render_video(
+            project_json, config_json, progress_callback
+        )
 
     def start_export_video_job(self, project_json: str, config_json: str):
         try:
+            ensure_feature_ready("render")
             job_id = f"export-job-{os.urandom(6).hex()}"
             config_payload = json.loads(config_json)
             if not isinstance(config_payload, dict):
                 return {"success": False, "error": "Invalid export config"}
-            output_path = render.resolve_export_output_path(config_payload)
+            output_path = _get_render_api().resolve_export_output_path(config_payload)
             temp_audio_path = _resolve_export_temp_audio_path(output_path)
             temp_work_dir = os.path.join(
                 TEMP_DIR,
@@ -968,6 +1313,7 @@ class Api:
         model_name: str = "small",
     ):
         try:
+            ensure_feature_ready("stt", model_name=model_name)
             if mode == "auto":
                 mode = self._infer_stt_mode(input_path)
             if mode == "video":
@@ -993,6 +1339,7 @@ class Api:
         model_name: str = "small",
     ):
         try:
+            ensure_feature_ready("stt", model_name=model_name)
             if not input_path:
                 return {"success": False, "error": "Input path is empty"}
             mode = self._infer_stt_mode(input_path)

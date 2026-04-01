@@ -9,8 +9,6 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from moviepy import AudioFileClip, VideoFileClip
-
 from src.core.env import LIBRARY_ASSETS_DIR, LIBRARY_DB_PATH, ensure_directories
 
 LibraryKind = Literal["image", "video", "audio"]
@@ -84,12 +82,16 @@ def _write_bytes_with_unique_name(
 def _duration_for_media(kind: LibraryKind, path: str) -> float | None:
     try:
         if kind == "audio":
+            from moviepy import AudioFileClip
+
             clip = AudioFileClip(path)
             try:
                 return float(clip.duration or 0.0)
             finally:
                 clip.close()
         if kind == "video":
+            from moviepy import VideoFileClip
+
             clip = VideoFileClip(path)
             try:
                 return float(clip.duration or 0.0)

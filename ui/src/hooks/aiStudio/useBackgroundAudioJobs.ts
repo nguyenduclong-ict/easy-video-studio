@@ -49,6 +49,7 @@ export function useBackgroundAudioJobs({
   const extractJobIdRef = useRef<string | null>(null);
   const voiceJobIdRef = useRef<string | null>(null);
   const voiceInsertTimeRef = useRef(currentTime);
+  const voiceInsertVolumeRef = useRef(100);
 
   useEffect(() => {
     extractJobIdRef.current = extractJobId;
@@ -199,6 +200,7 @@ export function useBackgroundAudioJobs({
       }
       const duration = Number(detail.duration ?? 5) || 5;
       const insertTime = voiceInsertTimeRef.current;
+      const insertVolume = voiceInsertVolumeRef.current;
       applyProjectUpdate((prev) => {
         const { trackId, timelineTracks } = pickEmptyTrackForKind(
           prev,
@@ -214,7 +216,7 @@ export function useBackgroundAudioJobs({
           originalDuration: duration,
           trimStart: 0,
           trimEnd: duration,
-          volume: 100,
+          volume: insertVolume,
           trackId,
           assetId: `asset-${generateId("tts")}`,
           url: voicePath,
@@ -351,11 +353,13 @@ export function useBackgroundAudioJobs({
     voice: string,
     speed: string,
     pitch: number,
+    volume: number,
   ) {
     resetVoiceState();
     setIsVoiceGenerating(true);
     setVoiceStatusMessage(t("Preparing voice-over generation..."));
     voiceInsertTimeRef.current = currentTime;
+    voiceInsertVolumeRef.current = Math.max(0, Math.min(volume, 150));
     const res = await pyApi.startVoiceGenerationJob(
       scriptText,
       voice,

@@ -1,173 +1,181 @@
-# Bundle Notes
+# Easy Video Studio - Build And Bundle Notes
 
-## Mục tiêu
+> Updated: 2026-03-31
+> Scope: build pipeline, packaging strategy, runtime dependency loading
 
-Tài liệu này ghi lại các phân tích về đóng gói production cho desktop app, đặc biệt với các dependency nặng như:
+## 1. Current Release Model
+
+The application now ships with a three-step release flow:
+
+1. Build the frontend with Vite into `ui/dist`
+2. Bundle the desktop app with `PyInstaller` in `onedir` mode
+3. Package the app with `Inno Setup` into a Windows installer
+
+The main release artifact is:
+
+- `dist/installer/EasyVideoStudio-Setup-{version}.exe`
+
+The desktop bundle generated before installer packaging is:
+
+- `dist/app/EasyVideoStudio/`
+
+This is intentionally not a `onefile` executable. The project now treats `PyInstaller onedir` as the canonical packaging target because it is easier to debug, easier to inspect, and works better with runtime-managed heavy dependencies.
+
+## 2. Build Files
+
+The current packaging flow is defined by these files:
+
+- `scripts/build.py`: orchestrates build steps
+- `PyInstaller.spec`: controls the desktop bundle
+- `installer/EasyVideoStudio.iss`: creates the Windows installer
+- `dist/runtime-manifest.json`: release-time runtime artifact manifest
+- `dist/build-metadata.json`: build metadata used by the app and installer
+
+## 3. Current Build Commands
+
+Typical commands:
+
+```bash
+poetry run python scripts/build.py
+poetry run python scripts/build.py --app-only
+poetry run python scripts/build.py --installer-only
+poetry run python scripts/build.py --web-only
+```
+
+Default behavior:
+
+- build frontend
+- generate runtime manifest
+- generate build metadata
+- build `PyInstaller` app bundle
+- build Inno Setup installer
+
+## 4. Runtime Dependency Strategy
+
+The app now has a dedicated runtime dependency manager in `src/core/runtime.py`.
+
+Runtime artifacts are cached outside the install directory:
+
+- Windows: `%LOCALAPPDATA%/EasyVideoStudio/runtime/`
+- Dev mode: `%LOCALAPPDATA%/EasyVideoStudio.dev/runtime/`
+
+The runtime manager currently supports:
+
+- `ffmpeg`
+- Whisper STT model files
+
+It does not yet lazy-install Python packages such as:
 
 - `torch`
 - `openai-whisper`
-- `ffmpeg`
-- model STT
 
-Mục tiêu là cân bằng giữa:
+Those packages are still bundled in the Python environment used by the desktop app.
 
-- kích thước bản build
-- độ ổn định khi cài đặt
-- trải nghiệm first-run của người dùng
+## 5. Runtime Manifest
 
-## Kết luận ngắn
+The release manifest describes:
 
-- Có thể làm app build nhẹ hơn bằng cách **không bundle sẵn** một số dependency/runtime asset nặng.
-- `model` STT là ứng viên rất phù hợp để tải lúc runtime.
-- `torch` cũng có thể lazy-install lúc runtime, nhưng cần một cơ chế bootstrap riêng đủ chắc chắn.
-- `ffmpeg` không nên coi là đã có lazy-download manager chỉ vì đang dùng `static-ffmpeg`.
+- `artifacts[]`
+- `features`
 
-## Về `torch`
+Each artifact currently carries:
 
-### Có thể lazy-install không?
+- `id`
+- `kind`
+- `version`
+- `sha256`
+- `size`
+- `downloadUrl`
+- `installedPath`
 
-Có thể, nhưng không nên làm theo kiểu đơn giản:
+Feature mapping currently looks like:
 
-- `sys.executable -m pip install torch ...`
-- cài thẳng vào chỗ app đang chạy
-- kỳ vọng PyInstaller tự xử lý phần còn lại
+- `render` -> `ffmpeg`
+- `stt` -> `ffmpeg` + `whisper-model:{model}`
 
-### Vì sao cách đơn giản chưa đủ chắc?
+The app also maintains a local runtime manifest in the runtime cache directory to track installed artifacts and checksum validity.
 
-1. Trong app frozen bởi PyInstaller, `sys.executable` thường là file `.exe` của app, không phải Python interpreter chuẩn để dùng như `python -m pip`.
-2. Nếu cài vào thư mục app, có thể gặp lỗi quyền ghi, nhất là khi app nằm trong `Program Files`.
-3. Nếu dùng `--no-deps`, rất dễ tạo ra môi trường thiếu dependency phụ.
-4. Nếu chỉ dựa vào `_MEIPASS`, mọi thứ nằm trong thư mục tạm của `onefile` sẽ bị xóa sau mỗi lần chạy.
+## 6. FFmpeg Loading
 
-### Hướng production-safe hơn
+`ffmpeg` is no longer treated as an implicit dependency hidden behind media code. The app now resolves it through the runtime manager before render or STT flows proceed.
 
-Nên dùng một runtime bootstrapper:
+Current behavior:
 
-1. App khởi động bằng bootstrap nhẹ.
-2. Bootstrap kiểm tra thư mục runtime riêng, ví dụ:
-   - `%LOCALAPPDATA%/EasyVideoEditor/runtime/site-packages`
-3. Nếu thiếu `torch`, bootstrap dùng một Python runtime phù hợp để cài:
-   - `pip install --target <runtime-site-packages> ...`
-4. App thêm thư mục đó vào `sys.path`.
-5. Chỉ sau đó mới import `torch` hoặc `openai-whisper`.
+- verify whether a valid cached runtime binary already exists
+- if missing, resolve the binary via `imageio_ffmpeg`
+- copy it into the runtime cache
+- activate it through environment variables and process `PATH`
 
-### Onefile hay Onedir?
+This gives the app one place to manage `ffmpeg` readiness and future progress/error handling.
 
-Phân tích quan trọng:
+## 7. STT Model Loading
 
-- `--onedir` dễ làm hơn vì app có cấu trúc thư mục rõ ràng.
-- Nhưng `--onefile` **không phải là bất khả thi**.
-- Điều quan trọng là dependency runtime không được cài vào `_MEIPASS` hay thư mục tạm.
-- Nếu cài vào `AppData` và thêm vào `sys.path`, cả `onefile` lẫn `onedir` đều có thể dùng.
+Whisper model files are no longer assumed to ship with the installer.
 
-Kết luận:
+Current behavior:
 
-- `onedir` tiện hơn cho debug và bootstrap runtime.
-- `onefile` vẫn khả thi nếu kiến trúc runtime dependency được thiết kế đúng.
+- before STT work starts, the app checks the requested model in runtime cache
+- if missing, it downloads the model into the runtime models directory
+- the model is then reused on future runs
 
-## Về `openai-whisper`
+The default model used by the new runtime status flow is currently `small`, but the preparation API accepts an explicit model name.
 
-Nếu giữ `openai-whisper`:
+## 8. Frontend Runtime UX
 
-- chất lượng STT thường tốt hơn trong một số case thực tế
-- nhưng dependency tree nặng hơn
-- thường kéo theo `torch`
+The frontend now listens to runtime preparation events and shows a blocking overlay while environment preparation is in progress.
 
-Điều này ảnh hưởng trực tiếp tới:
+Implemented event flow:
 
-- kích thước build
-- thời gian first-run nếu chọn lazy install
-- độ phức tạp của flow bootstrap
+- `runtime-prepare-started`
+- `runtime-prepare-progress`
+- `runtime-prepare-completed`
+- `runtime-prepare-failed`
 
-## Về model STT
+Implemented UX pieces:
 
-Model STT là phần rất phù hợp để **không bundle sẵn**.
+- progress percentage
+- translated status message
+- translated error handling
+- cancel button
 
-Hướng khuyến nghị:
+This overlay is used before:
 
-- app production không mang theo model weights
-- khi user dùng STT lần đầu mới tải model
-- model được cache trong app-data
+- export video
+- STT transcript extraction
+- caption generation from audio
 
-Ưu điểm:
+## 9. Inno Setup Packaging
 
-- giảm kích thước bản build
-- linh hoạt đổi model sau này
+The installer now uses `Inno Setup` and is configured for:
 
-Nhược điểm:
+- per-user installation by default
+- install path under `{localappdata}\Programs\EasyVideoStudio`
+- optional desktop shortcut
+- modern wizard UI
+- `lzma2/ultra64` compression
+- runtime cache directory creation under `{localappdata}\EasyVideoStudio\runtime`
 
-- first-run cần internet
-- lần đầu sẽ chậm hơn
-- cần UI progress + retry + error handling
+The installer also includes version metadata derived from the app version.
 
-## Về `ffmpeg`
+## 10. Current Tradeoffs
 
-Hiện app dùng `static-ffmpeg` để hỗ trợ `moviepy` và các tác vụ media.
+Benefits of the current model:
 
-Nhưng cần phân biệt:
+- predictable Windows installer output
+- app can start without pre-downloading all runtime assets
+- `ffmpeg` and Whisper model management are now explicit
+- runtime cache is separated from install directory
 
-- `moviepy` không tự tải `ffmpeg`
-- `static-ffmpeg` không đồng nghĩa với việc app đã có một dependency manager chủ động, có progress UI và retry logic
+Current limitations:
 
-Vì vậy, ở trạng thái hiện tại:
+- bundle size is still large because `torch` and `openai-whisper` are still part of the packaged Python app
+- runtime preparation progress is functional, but not yet a full resumable download manager
+- installer signing, auto-update, and CI release automation are not implemented yet
 
-- không nên khẳng định chắc rằng production build sẽ “đến lúc chạy mới tải ffmpeg” theo một flow do app kiểm soát
-- nếu muốn behavior này thật sự rõ ràng, cần thiết kế thêm một runtime dependency manager cho `ffmpeg`
+## 11. Recommended Next Steps
 
-## Gợi ý kiến trúc nếu muốn build nhẹ
+If installer size becomes the next priority, the next phase should focus on:
 
-Nếu tương lai muốn production build nhẹ hơn, kiến trúc khuyến nghị là:
-
-1. Bundle shell + frontend + backend tối thiểu
-2. Runtime bootstrap kiểm tra:
-   - `ffmpeg`
-   - `torch`
-   - `openai-whisper`
-   - model files
-3. Nếu thiếu:
-   - hiện màn hình `Preparing environment...`
-   - tải/cài vào `AppData`
-   - stream progress lên UI
-4. Sau khi đủ môi trường mới unlock các tính năng AI/STT
-
-## Những điều cần tránh
-
-- Không import `torch` quá sớm nếu dependency đó còn là optional runtime dependency.
-- Không cài dependency nặng vào thư mục tạm của app frozen.
-- Không giả định `sys.executable -m pip` luôn hoạt động trong app PyInstaller.
-- Không dùng `--no-deps` một cách mặc định cho `torch`.
-- Không ghi vào thư mục app cài đặt nếu không chắc quyền ghi.
-
-## Trạng thái khuyến nghị hiện tại
-
-Nếu ưu tiên chất lượng STT:
-
-- giữ `openai-whisper`
-- chấp nhận `torch`
-- chưa tối ưu build size quá mức
-
-Nếu ưu tiên build nhẹ hơn trong tương lai:
-
-- xây một runtime dependency bootstrapper riêng
-- tách rõ:
-  - dependency Python nặng
-  - binary như `ffmpeg`
-  - model weights
-
-## Ghi chú thực dụng
-
-Với codebase hiện tại, lazy-loading phù hợp nhất trước mắt là:
-
-- model STT
-
-Còn lazy-install cho:
-
-- `torch`
-- `ffmpeg`
-
-thì hoàn toàn khả thi, nhưng chỉ nên làm khi có đủ:
-
-- thư mục runtime riêng trong `AppData`
-- UI progress
-- retry/fallback
-- xử lý lỗi mạng/quyền ghi/version mismatch
+1. splitting `torch` and potentially `openai-whisper` out of the packaged app
+2. extending the runtime bootstrapper to support Python package installation safely
+3. adding CI-driven release artifacts and code signing

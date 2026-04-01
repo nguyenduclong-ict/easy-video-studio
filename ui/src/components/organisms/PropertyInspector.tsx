@@ -178,9 +178,7 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedElements.every((el) => el.type === "image" || el.type === "video");
   const transitionOptions = [
     { label: t("No transition"), value: "none" },
-    { label: "Fade", value: "fade" },
-    { label: "Cross Fade", value: "crossfade" },
-    { label: "Flash", value: "flash" },
+    { label: "Slide", value: "slide" },
   ];
   const booleanOptions = [
     { label: t("On"), value: "true" },

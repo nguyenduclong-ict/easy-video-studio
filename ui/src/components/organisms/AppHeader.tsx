@@ -14,6 +14,7 @@ import {
   Settings2,
   Undo2,
 } from "lucide-react";
+import logoUrl from "/logo.svg";
 import { Divider, WindowControls } from "../atoms";
 import { MenuActionItem, ProjectMenuButton } from "../molecules";
 import { useI18n } from "../../i18n";
@@ -118,7 +119,7 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
         <div className="flex items-center gap-2">
           <div className="rounded-md border border-white/10 bg-slate-950/90 p-0.5 shadow-lg ring-1 ring-white/5">
             <img
-              src="/logo.svg"
+              src={logoUrl}
               alt="Easy Video Studio logo"
               className="h-4 w-4"
             />

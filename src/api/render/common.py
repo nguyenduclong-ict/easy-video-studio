@@ -1,15 +1,29 @@
 import json
 import os
 import subprocess
+import sys
 import urllib.request
 import uuid
-
-import imageio_ffmpeg
+from typing import Any
 
 from src.core.env import OUTPUT_DIR, TEMP_DIR
+from src.core.runtime import get_ffmpeg_executable
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 _ENCODER_CACHE: dict[str, bool] | None = None
+
+
+def _windows_subprocess_no_window_kwargs() -> dict[str, Any]:
+    if sys.platform != "win32":
+        return {}
+
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+    return {
+        "startupinfo": startupinfo,
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    }
 
 
 def _resolve_font_dir() -> str:
@@ -72,12 +86,15 @@ def get_available_encoders() -> dict[str, bool]:
         "h264_amf": False,
     }
     try:
-        ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        ffmpeg_exe = get_ffmpeg_executable()
+        subprocess_kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "check": False,
+        }
+        subprocess_kwargs.update(_windows_subprocess_no_window_kwargs())
         result = subprocess.run(
-            [ffmpeg_exe, "-hide_banner", "-encoders"],
-            capture_output=True,
-            text=True,
-            check=False,
+            [ffmpeg_exe, "-hide_banner", "-encoders"], **subprocess_kwargs
         )
         combined_output = f"{result.stdout}\n{result.stderr}"
         for encoder_name in list(encoder_names.keys()):
@@ -93,12 +110,13 @@ def get_available_encoders() -> dict[str, bool]:
 def has_nvidia_gpu() -> bool:
     """Detect whether the current machine exposes an NVIDIA GPU for NVENC exports."""
     try:
-        result = subprocess.run(
-            ["nvidia-smi"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        subprocess_kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "check": False,
+        }
+        subprocess_kwargs.update(_windows_subprocess_no_window_kwargs())
+        result = subprocess.run(["nvidia-smi"], **subprocess_kwargs)
         return result.returncode == 0
     except Exception:
         return False

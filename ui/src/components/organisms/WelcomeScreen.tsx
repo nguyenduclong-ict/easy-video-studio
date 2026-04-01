@@ -5,13 +5,13 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
-  Layout,
   Plus,
   SearchCode,
 } from "lucide-react";
 import { Button, Input, ModalFrame, WindowControls } from "../atoms";
 import type { RecentProject } from "../../types";
 import { useI18n } from "../../i18n";
+import logoUrl from "/logo.svg";
 
 interface WelcomeScreenProps {
   onNewProject: () => void | Promise<void>;
@@ -24,8 +24,6 @@ interface WelcomeScreenProps {
   setNewProjectName: (v: string) => void;
   newProjectPath: string;
   setNewProjectPath: (v: string) => void;
-  newProjectRatio: string;
-  setNewProjectRatio: (v: string) => void;
   recentProjects: RecentProject[];
   isCreatingProject: boolean;
 }
@@ -41,8 +39,6 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   setNewProjectName,
   newProjectPath,
   setNewProjectPath,
-  newProjectRatio,
-  setNewProjectRatio,
   recentProjects,
   isCreatingProject,
 }) => {
@@ -59,7 +55,7 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <div className="flex items-center justify-center gap-4 md:justify-start">
               <div className="rounded-3xl border border-white/10 bg-slate-900/70 p-2 shadow-2xl shadow-fuchsia-950/30 ring-1 ring-white/5 backdrop-blur">
                 <img
-                  src="/logo.svg"
+                  src={logoUrl}
                   alt="Easy Video Studio logo"
                   className="h-14 w-14"
                 />
@@ -175,37 +171,6 @@ const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               >
                 <SearchCode size={14} />
               </Button>
-            </div>
-          </div>
-          <div className="space-y-2 text-white">
-            <label className="ml-1 text-[8px] font-black uppercase tracking-widest text-slate-500">
-              {t("Aspect Ratio")}
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              {[
-                { val: "9:16", label: "TikTok/Reels" },
-                { val: "16:9", label: "Widescreen" },
-              ].map((r) => (
-                <button
-                  key={r.val}
-                  onClick={() => setNewProjectRatio(r.val)}
-                  className={`rounded-2xl border p-4 text-center transition-all ${
-                    newProjectRatio === r.val
-                      ? "border-blue-500 bg-blue-600/10 text-blue-400"
-                      : "border border-slate-800 bg-slate-950 text-slate-500 hover:bg-slate-900"
-                  }`}
-                >
-                  <div className="mb-2 flex shrink-0 justify-center">
-                    {r.val === "9:16" ? (
-                      <Layout className="rotate-90" />
-                    ) : (
-                      <Layout />
-                    )}
-                  </div>
-                  <p className="text-[10px] font-black uppercase">{r.val}</p>
-                  <p className="text-[8px] uppercase opacity-60">{r.label}</p>
-                </button>
-              ))}
             </div>
           </div>
         </div>

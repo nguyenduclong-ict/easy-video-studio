@@ -3,13 +3,17 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from moviepy import VideoFileClip
-from static_ffmpeg import add_paths as add_ffmpeg_paths
-from whisper.model import Whisper
+from src.core.env import RUNTIME_MODELS_DIR, TEMP_DIR
+from src.core.runtime import (
+    ensure_ffmpeg,
+    ensure_stt_packages,
+    ensure_stt_model,
+)
 
-from src.core.env import TEMP_DIR
+if TYPE_CHECKING:
+    from whisper.model import Whisper
 
 _MODEL_CACHE: dict[str, Any] = {}
 _FFMPEG_READY = False
@@ -37,7 +41,7 @@ def _ensure_ffmpeg() -> None:
     global _FFMPEG_READY
     if _FFMPEG_READY:
         return
-    add_ffmpeg_paths()
+    ensure_ffmpeg(feature="stt")
     _FFMPEG_READY = True
 
 
@@ -76,6 +80,7 @@ def _format_transcript_text(raw_text: str, segments: list[dict[str, Any]]) -> st
 
 def ensure_model(model_name: str = "small") -> tuple[Whisper, str]:
     _ensure_ffmpeg()
+    ensure_stt_packages(feature="stt")
 
     try:
         import whisper
@@ -89,7 +94,10 @@ def ensure_model(model_name: str = "small") -> tuple[Whisper, str]:
     if cache_key in _MODEL_CACHE:
         return _MODEL_CACHE[cache_key], device
 
-    model = whisper.load_model(model_name, device=device)
+    ensure_stt_model(model_name)
+    model = whisper.load_model(
+        model_name, device=device, download_root=RUNTIME_MODELS_DIR
+    )
     _MODEL_CACHE[cache_key] = model
     return model, device
 
@@ -102,6 +110,8 @@ def extract_audio_from_video(input_path: str) -> str:
 
     fd, output_path = tempfile.mkstemp(prefix="stt_", suffix=".mp3", dir=TEMP_DIR)
     os.close(fd)
+    from moviepy import VideoFileClip
+
     clip = VideoFileClip(input_path)
     try:
         if clip.audio is None:

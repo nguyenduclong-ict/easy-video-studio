@@ -441,12 +441,17 @@ def alpha_blend_bgra(
         dest[:, :, :] = src
         return
 
-    # For mixed-alpha overlays, OpenCV's masked ops are much faster here than
-    # the previous float32 NumPy blend on every frame.
-    src_rgb = src[:, :, :3]
-    dest_rgb = dest[:, :, :3]
-    inverse_alpha = cv2.bitwise_not(alpha_channel)
-    background_rgb = cv2.bitwise_and(dest_rgb, dest_rgb, mask=inverse_alpha)
-    foreground_rgb = cv2.bitwise_and(src_rgb, src_rgb, mask=alpha_channel)
-    dest[:, :, :3] = cv2.add(background_rgb, foreground_rgb)
-    dest[:, :, 3] = np.maximum(dest[:, :, 3], alpha_channel)
+    # Mixed alpha must use continuous blending (not binary mask ops),
+    # otherwise fade/crossfade transitions collapse into hard cuts.
+    src_alpha = src[:, :, 3:4].astype(np.float32) / 255.0
+    inv_src_alpha = 1.0 - src_alpha
+    src_rgb = src[:, :, :3].astype(np.float32)
+    dest_rgb = dest[:, :, :3].astype(np.float32)
+    blended_rgb = (src_rgb * src_alpha) + (dest_rgb * inv_src_alpha)
+    dest[:, :, :3] = np.clip(np.rint(blended_rgb), 0, 255).astype(np.uint8)
+
+    dest_alpha = dest[:, :, 3:4].astype(np.float32) / 255.0
+    out_alpha = src_alpha + (dest_alpha * inv_src_alpha)
+    dest[:, :, 3] = np.clip(np.rint(out_alpha[:, :, 0] * 255.0), 0, 255).astype(
+        np.uint8
+    )

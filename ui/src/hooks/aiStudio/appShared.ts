@@ -4,6 +4,7 @@ export interface AudioGenParams {
   voice: string;
   speed: string;
   pitch: number;
+  volume: number;
 }
 
 export interface CaptionParams {
@@ -60,6 +61,7 @@ export const defaultAudioGenParams: AudioGenParams = {
   voice: "vi-VN-HoaiMyNeural",
   speed: "1",
   pitch: 0,
+  volume: 100,
 };
 
 export const defaultCaptionParams: CaptionParams = {
@@ -81,6 +83,9 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object"
     ? (value as Record<string, unknown>)
     : null;
+
+const clampNumber = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
 
 export function parseAiDefaults(rawDefaults: unknown) {
   const defaults = asRecord(rawDefaults);
@@ -105,6 +110,10 @@ export function parseAiDefaults(rawDefaults: unknown) {
         typeof tts?.pitch === "number" && Number.isFinite(tts.pitch)
           ? tts.pitch
           : defaultAudioGenParams.pitch,
+      volume:
+        typeof tts?.volume === "number" && Number.isFinite(tts.volume)
+          ? clampNumber(tts.volume, 0, 150)
+          : defaultAudioGenParams.volume,
     },
     captionParams: {
       language:

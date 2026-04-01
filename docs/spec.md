@@ -1,243 +1,229 @@
-﻿# EASY VIDEO STUDIO - Đặc Tả Ứng Dụng (Application Specification)
+# Easy Video Studio - Current Technical Spec
 
-> **Phiên bản:** 1.2.1  
-> **Ngày cập nhật:** 2026-03-29  
-> **Mục đích:** Tài liệu đặc tả chức năng của ứng dụng.
+> Version: 0.1.0
+> Updated: 2026-03-31
+> Purpose: describe the application as it exists in the codebase today
 
----
+## 1. Overview
 
-## 1. Tổng quan
+Easy Video Studio is a desktop application for AI-assisted short-form video editing. The current architecture is:
 
-**Easy Video Studio** là ứng dụng desktop dựng video ngắn theo hướng AI-assisted, chạy với kiến trúc:
+- desktop shell: `pywebview`
+- frontend: React + TypeScript + Vite
+- backend: Python
+- render pipeline: MoviePy + FFmpeg
+- speech tools: Edge TTS + Whisper STT
 
-- Desktop shell: `pywebview`
-- Frontend: React + TypeScript (Vite)
-- Backend: Python (MoviePy, Edge-TTS, Whisper, provider LLM)
+The app supports creating and editing projects, managing local media assets, generating or extracting audio/text with AI-assisted workflows, and exporting MP4 output.
 
-Mục tiêu chính:
+## 2. Runtime Stack
 
-- Tạo video từ script/text/audio/video nguồn
-- Biên tập timeline cơ bản
-- Tự động hóa một phần tác vụ bằng AI (TTS, STT, gợi ý media)
-- Xuất video MP4
+### Frontend
 
----
-
-## 2. Tech Stack thực tế
-
-### 2.1 Frontend
-
-- React 19 + TypeScript
+- React 19
+- TypeScript
 - Vite
-- TailwindCSS
-- lucide-react
+- Tailwind CSS
 
-### 2.2 Backend
+### Backend
 
 - Python `>=3.10,<3.13`
-- pywebview
-- moviepy
-- static-ffmpeg
-- edge-tts
-- openai-whisper
-- torch (CUDA build theo môi trường)
-- pydantic
+- `pywebview`
+- `moviepy`
+- `edge-tts`
+- `openai-whisper`
+- `torch`
+- `pydantic`
+- `imageio-ffmpeg`
+- `static-ffmpeg`
 
-### 2.3 Provider AI hiện có
+### Packaging
 
-- OpenAI (chat completions)
-- Google AI (generateContent)
+- `PyInstaller`
+- `Inno Setup`
 
----
+## 3. Main Application Areas
 
-## 3. Mô hình dữ liệu chính
+### Project Area
 
-### 3.1 Element timeline
+The app supports:
 
-Mỗi phần tử timeline có các nhóm thuộc tính chính:
+- creating projects
+- loading and saving project state
+- storing recent projects
+- storing project-local imported assets
 
-- Định danh: `id`, `type`, `subType`, `name`
-- Time range: `start`, `end`
-- Nguồn dữ liệu: `assetId`, `url`, `text`
-- Hiển thị (một phần): `style` (position/color/fontSize/fontFamily/background/textAlign/textEffect/...)
-- Audio (một phần): `volume`, `audioConfig`
-- Effects: `fx`
-- Transition theo phần tử: `transitionStart`, `transitionEnd`
+### Timeline Area
 
-> Lưu ý: Spec cho phép transition/effects phong phú, nhưng renderer hiện tại mới hỗ trợ mức cơ bản.
+The timeline supports:
 
-### 3.2 Project assets
+- image, video, audio, and caption elements
+- moving, resizing, splitting, and deleting clips
+- source trimming
+- snapping for drag and trim operations
+- element-level transitions
 
-- Project có `assets[]` riêng để quản lý media đã import vào project hiện tại.
-- Một `asset` có thể được tham chiếu bởi nhiều element qua `assetId`.
-- Assets được phân loại theo `image`, `video`, `audio`.
-- Library là nguồn dùng chung; Assets là nguồn cục bộ theo project.
+### AI Area
 
-### 3.3 Settings hệ thống
+The AI entry point is exposed from the app bar and currently includes:
 
-- `providers[]`: danh sách provider (name/type/models/apiKeys/endpoint)
-- `featureConfig`: mapping feature -> provider/model (`imageSearch`, `musicSearch`)
-- `defaults`: tts/caption/whisper mặc định
+- TTS
+- STT transcription
+- caption generation from media
+- image search
+- background music search
 
-### 3.4 Project data
+### Export Area
 
-- Metadata project: `id`, `name`, `path`, `aspectRatio`
-- `script`
-- `assets[]`
-- `elements[]`
-- Lưu dưới `project.json`
+The export pipeline currently supports:
 
----
+- MP4 export
+- caption rendering
+- media compositing
+- runtime preparation before export starts
 
-## 4. Chức năng nghiệp vụ
+## 4. Runtime Dependency Model
 
-### 4.1 Quản lý project
+The app now separates install-time files from runtime-cached heavy artifacts.
 
-- Tạo project mới (folder + `project.json`)
-- Save/Load project
-- Load project từ path
-- Quản lý recent projects
+Runtime cache location:
 
-### 4.2 Timeline editor (mức hiện tại)
+- production: `%LOCALAPPDATA%/EasyVideoStudio/runtime`
+- development: `%LOCALAPPDATA%/EasyVideoStudio.dev/runtime`
 
-- Thêm phần tử vào timeline
-- Move/resize clip
-- Multi-select cơ bản
-- Split clip tại playhead
-- Xóa phần tử đã chọn
-- Snap timeline kiểu CapCut khi move/resize/drop
-- Drag asset từ library/assets/explorer vào timeline
-- Preview guideline khi snap
-- Transition gắn trực tiếp lên từng visual element
+Subdirectories:
 
-### 4.3 Preview
+- `artifacts/`
+- `models/`
 
-- Preview theo `currentTime`
-- Play/pause
-- Mute/unmute
-- Fullscreen
-- Chọn aspect ratio cơ bản
+Runtime state file:
 
-### 4.4 AI
+- `manifest.json`
 
-- Entry point AI nằm ở menu `AI` trên title bar
-- Mỗi tính năng AI có modal riêng theo feature
-- `Tìm hình ảnh` và `Tìm nhạc nền` review kết quả ngay trong modal của feature
+Currently managed runtime artifacts:
 
-- **TTS**:
-  - Tạo giọng đọc từ script
-- **STT**:
-  - Tách nội dung từ media input
-  - Tạo caption từ track audio
-- **AI Search**:
-  - Gợi ý image/audio từ script
-  - Validate URL/content-type/size
-  - Import asset vào thư mục project
+- `ffmpeg`
+- Whisper model files
 
-### 4.5 Settings
+Currently not runtime-managed:
 
-- Quản lý provider AI
-- Cấu hình provider/model cho từng feature AI
-- Lưu/đọc settings từ file hệ thống
+- `torch`
+- `openai-whisper`
 
-### 4.6 Export
+These are still part of the Python bundle/environment.
 
-- Export MP4 bằng MoviePy + FFmpeg
-- Composite image/video/audio/caption ở mức cơ bản
-- Export caption đã chọn ra file `.srt`
+## 5. Bridge API Surface
 
-### 4.7 Library / Assets / Caption tooling
+The Python bridge in `src/api/bridge.py` exposes the app to the frontend.
 
-- Tab `Library`:
-  - Media dùng chung
-  - Effects presets
-  - Transition presets
-- Tab `Assets`:
-  - Media đã import vào project
-  - Preview image/video/audio
-  - Kéo thả trực tiếp vào timeline
-- Caption:
-  - Bulk edit nhiều caption cùng lúc
-  - Background on/off
-  - Background wrap text
-  - Chỉnh màu chữ, font size, font family, text align
-  - Chọn text effect: toàn bộ hoặc từng chữ
-  - Preview `word-by-word` dùng token reveal để giữ wrap ổn định
-  - Export caption đã chọn sang `.srt`
+Important groups currently present:
 
-> Lưu ý: text transition nâng cao cho caption như fade/slide/pop theo từ hiện chưa được triển khai.
+- window controls
+- project lifecycle
+- asset import and file dialogs
+- project assets and library assets
+- TTS and STT
+- export/render
+- AI search flows
+- runtime status and preparation APIs
 
----
+The runtime-specific bridge methods now include:
 
-## 5. Luồng hoạt động chính
+- `get_runtime_status()`
+- `prepare_runtime(feature, model_name)`
+- `cancel_runtime_prepare(job_id)`
 
-### 5.1 Script -> Voice/Media -> Timeline -> Export
+The frontend listens to these runtime preparation events:
 
-1. Người dùng nhập script
-2. Tạo voice bằng TTS (optional)
-3. Tìm image/music bằng AI (optional)
-4. Import vào timeline, chỉnh sửa thủ công
-5. Export MP4
+- `runtime-prepare-started`
+- `runtime-prepare-progress`
+- `runtime-prepare-completed`
+- `runtime-prepare-failed`
 
-### 5.2 Video/Audio nguồn -> STT -> Caption -> Export
+## 6. Build And Release Outputs
 
-1. Chọn media nguồn
-2. Chạy STT lấy text/segments
-3. Tạo caption element theo segments
-4. Chỉnh timeline
-5. Export MP4
+### Build Script
 
----
+`scripts/build.py` is now the release entry point.
 
-## 6. API bridge (Python <-> UI)
+It can:
 
-Các nhóm API chính đã có trong bridge:
+- build frontend assets
+- write runtime manifest
+- write build metadata
+- build the desktop bundle
+- build the installer
 
-- Window controls
-- Project lifecycle
-- Asset/file dialogs
-- Project assets / library assets / uploads
-- Render export
-- TTS / STT
-- Settings
-- AI search + import assets
+### Bundle Output
 
-> Bridge endpoint: `src/api/bridge.py`
+The desktop bundle is generated at:
 
----
+- `dist/app/EasyVideoStudio/`
 
-## 7. Cấu trúc thư mục (hiện tại)
+### Installer Output
+
+The Windows installer is generated at:
+
+- `dist/installer/EasyVideoStudio-Setup-{version}.exe`
+
+### Metadata
+
+Release metadata files:
+
+- `dist/runtime-manifest.json`
+- `dist/build-metadata.json`
+
+## 7. Packaging Strategy
+
+The current packaging strategy is:
+
+- use `PyInstaller` in `onedir` mode
+- package the result with `Inno Setup`
+- keep runtime cache outside the installation directory
+- prepare runtime dependencies on demand when users trigger supported features
+
+This means:
+
+- the installer remains the main user-facing deliverable
+- the app can start without preloading every optional runtime artifact
+- runtime dependencies can evolve separately from the install directory
+
+## 8. Current Limitations
+
+- installer size is still large because Python-heavy dependencies remain bundled
+- advanced renderer features are incomplete
+- runtime preparation does not yet install heavy Python packages on demand
+- no auto-update or signing flow is implemented
+- the installer path is currently Windows-specific
+
+## 9. Current Repository Structure
 
 ```text
 easy-video-editor/
-├── docs/
-│   ├── spec.md
-│   └── progress.md
-├── scripts/
-│   ├── dev.py
-│   └── build.py
-├── src/
-│   ├── main.py
-│   ├── api/
-│   │   ├── bridge.py
-│   │   ├── render.py
-│   │   ├── tts.py
-│   │   ├── stt.py
-│   │   ├── ai_search.py
-│   │   └── providers/
-│   └── core/
-│       ├── env.py
-│       ├── project.py
-│       └── settings.py
-└── ui/
-    └── src/
+|-- docs/
+|   |-- bundle.md
+|   |-- features.md
+|   |-- progress.md
+|   `-- spec.md
+|-- installer/
+|   `-- EasyVideoStudio.iss
+|-- scripts/
+|   |-- build.py
+|   `-- dev.py
+|-- src/
+|   |-- api/
+|   |   |-- bridge.py
+|   |   |-- render/
+|   |   |-- stt.py
+|   |   `-- tts.py
+|   |-- core/
+|   |   |-- env.py
+|   |   `-- runtime.py
+|   |-- resources/
+|   `-- utils/
+|       `-- app_metadata.py
+|-- ui/
+|   |-- dist/
+|   `-- src/
+`-- PyInstaller.spec
 ```
-
----
-
-## 8. Theo dõi tiến độ
-
-Phần trạng thái triển khai, known limitations và roadmap đã được tách sang:
-
-- `docs/progress.md`
-- `docs/features.md`

@@ -7,6 +7,7 @@ import type {
   Project,
   ProjectUpdateOptions,
   RecentProject,
+  RuntimeFeature,
 } from "../types";
 import { translateBackendEventMessage } from "../utils/backendEvents";
 import { normalizeProjectTimeline } from "../utils/timeline";
@@ -71,8 +72,16 @@ function cloneProjectSnapshot(project: Project) {
 
 const MAX_PROJECT_HISTORY_ENTRIES = 100;
 
-export function useProjectSession() {
+interface UseProjectSessionOptions {
+  prepareRuntime?: (
+    feature: RuntimeFeature,
+    modelName?: string,
+  ) => Promise<void>;
+}
+
+export function useProjectSession(options: UseProjectSessionOptions = {}) {
   const { t } = useI18n();
+  const { prepareRuntime } = options;
   const [project, setProject] = useState<Project | null>(null);
   const [aspectRatio, setAspectRatio] = useState("9:16");
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
@@ -654,6 +663,7 @@ export function useProjectSession() {
 
   async function confirmExportVideo() {
     if (!project) return;
+    await prepareRuntime?.("render");
     startExportTimer();
     setIsRendering(true);
     setIsCancellingExport(false);

@@ -10,6 +10,7 @@ export { default as ModalFrame } from "./ModalFrame";
 export { default as Panel } from "./Panel";
 export { default as Popover } from "./Popover";
 export { default as SectionHeader } from "./SectionHeader";
+export { default as AppSelect } from "./AppSelect";
 export { default as Select } from "./Select";
 export { default as TabButton } from "./TabButton";
 export { default as WindowControls } from "./WindowControls";
