@@ -131,6 +131,7 @@ declare global {
           speed: string,
           pitch: number,
           outputDir?: string,
+          includeCaptions?: boolean,
         ): Promise<{
           success: boolean;
           jobId?: string;
@@ -457,6 +458,7 @@ export const pyApi = {
     speed: string,
     pitch: number,
     outputDir?: string,
+    includeCaptions?: boolean,
   ) {
     return await getBridgeApi().start_voice_generation_job(
       text,
@@ -464,6 +466,7 @@ export const pyApi = {
       speed,
       pitch,
       outputDir,
+      includeCaptions,
     );
   },
   async cancelVoiceGenerationJob(jobId: string) {

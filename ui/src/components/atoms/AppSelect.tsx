@@ -6,6 +6,7 @@ import {
   type ComponentPropsWithoutRef,
   isValidElement,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -55,7 +56,12 @@ export function AppSelect({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const [dropdownStyle, setDropdownStyle] = useState<CSSProperties>({});
+  const [dropdownStyle, setDropdownStyle] = useState<CSSProperties>({
+    position: "fixed",
+    left: -9999,
+    top: -9999,
+    visibility: "hidden",
+  });
   const resolvedValue = String(value ?? "");
 
   const resolvedOptions = useMemo(() => {
@@ -87,15 +93,19 @@ export function AppSelect({
   );
 
   useEffect(() => {
+    const closeDropdown = () => {
+      setOpen(false);
+      setDropdownStyle((prev) => ({ ...prev, visibility: "hidden" }));
+    };
     const handleClickOutside = (event: MouseEvent) => {
       const targetNode = event.target as Node;
       if (rootRef.current?.contains(targetNode)) return;
       if (dropdownRef.current?.contains(targetNode)) return;
-      setOpen(false);
+      closeDropdown();
     };
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
+        closeDropdown();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -109,7 +119,7 @@ export function AppSelect({
   const resolvedDropdownWidth =
     typeof dropdownWidth === "number" ? `${dropdownWidth}px` : dropdownWidth;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !triggerRef.current) {
       return;
     }
@@ -147,6 +157,7 @@ export function AppSelect({
         minWidth: rect.width,
         maxHeight,
         zIndex: 1000,
+        visibility: "visible",
       });
     };
 
@@ -169,6 +180,11 @@ export function AppSelect({
     }
   };
 
+  const closeDropdown = () => {
+    setOpen(false);
+    setDropdownStyle((prev) => ({ ...prev, visibility: "hidden" }));
+  };
+
   return (
     <div className="w-full space-y-1">
       {label ? (
@@ -181,7 +197,18 @@ export function AppSelect({
           ref={triggerRef}
           type="button"
           disabled={disabled}
-          onClick={() => !loading && !disabled && setOpen((prev) => !prev)}
+          onClick={() => {
+            if (loading || disabled) return;
+            if (open) {
+              closeDropdown();
+              return;
+            }
+            setDropdownStyle((prevStyle) => ({
+              ...prevStyle,
+              visibility: "hidden",
+            }));
+            setOpen(true);
+          }}
           className={cn(
             "flex w-full items-center justify-between rounded border border-slate-800 bg-[#020617] px-2.5 py-1.5 text-[10px] text-slate-300 shadow-inner outline-none transition-all focus:border-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60",
             className,
@@ -216,7 +243,7 @@ export function AppSelect({
                       type="button"
                       onClick={() => {
                         commitValue(option.value);
-                        setOpen(false);
+                        closeDropdown();
                       }}
                       className={cn(
                         "flex w-full items-center justify-between rounded px-2 py-1 text-left text-[10px] transition",

@@ -105,6 +105,7 @@ export interface Project {
   path?: string;
   script?: string;
   aspectRatio?: string;
+  exportConfig?: Partial<ExportSettings>;
   elements: ProjectElement[];
   assets?: ProjectAsset[];
   config?: Record<string, unknown> & {

@@ -628,6 +628,7 @@ class Api:
                     "path": final_result.get("path"),
                     "filename": final_result.get("filename"),
                     "duration": final_result.get("duration"),
+                    "captions": final_result.get("captions"),
                 },
             )
             return
@@ -1258,6 +1259,7 @@ class Api:
         speed: str,
         pitch: float,
         output_dir: str | None = None,
+        include_captions: bool = False,
     ):
         try:
             if not text.strip():
@@ -1267,7 +1269,15 @@ class Api:
             result_queue = ctx.Queue()
             worker_process = ctx.Process(
                 target=tts.run_voice_generation_job,
-                args=(text, voice, speed, pitch, output_dir, result_queue),
+                args=(
+                    text,
+                    voice,
+                    speed,
+                    pitch,
+                    output_dir,
+                    result_queue,
+                    include_captions,
+                ),
                 daemon=True,
             )
             with self._tts_jobs_lock:

@@ -37,7 +37,7 @@ def _build_cli_export_config(project_data: dict, project_file_path: Path) -> dic
     )
     if not output_directory:
         output_directory = OUTPUT_DIR
-    return {
+    export_config = {
         "audioBitrate": "192k",
         "codec": "h264",
         "fileName": project_name,
@@ -48,6 +48,51 @@ def _build_cli_export_config(project_data: dict, project_file_path: Path) -> dic
         "quality": "balanced",
         "resolution": _default_export_resolution(aspect_ratio),
     }
+    raw_overrides = project_data.get("exportConfig")
+    if isinstance(raw_overrides, dict):
+        allowed_audio_bitrates = {"128k", "192k", "320k"}
+        allowed_codecs = {"h264"}
+        allowed_formats = {"mp4", "mov"}
+        allowed_fps = {24, 30, 60}
+        allowed_quality = {"draft", "balanced", "high"}
+
+        resolution = raw_overrides.get("resolution")
+        if isinstance(resolution, str) and resolution.strip():
+            export_config["resolution"] = resolution.strip()
+
+        file_name = raw_overrides.get("fileName")
+        if isinstance(file_name, str) and file_name.strip():
+            export_config["fileName"] = file_name.strip()
+
+        output_dir = raw_overrides.get("outputDirectory")
+        if isinstance(output_dir, str) and output_dir.strip():
+            export_config["outputDirectory"] = output_dir.strip()
+
+        codec = raw_overrides.get("codec")
+        if isinstance(codec, str) and codec in allowed_codecs:
+            export_config["codec"] = codec
+
+        container_format = raw_overrides.get("format")
+        if isinstance(container_format, str) and container_format in allowed_formats:
+            export_config["format"] = container_format
+
+        fps = raw_overrides.get("fps")
+        if isinstance(fps, (int, float)) and int(fps) in allowed_fps:
+            export_config["fps"] = int(fps)
+
+        quality = raw_overrides.get("quality")
+        if isinstance(quality, str) and quality in allowed_quality:
+            export_config["quality"] = quality
+
+        audio_bitrate = raw_overrides.get("audioBitrate")
+        if isinstance(audio_bitrate, str) and audio_bitrate in allowed_audio_bitrates:
+            export_config["audioBitrate"] = audio_bitrate
+
+        include_audio = raw_overrides.get("includeAudio")
+        if isinstance(include_audio, bool):
+            export_config["includeAudio"] = include_audio
+
+    return export_config
 
 
 def _print_cli_progress(prefix: str, payload: dict) -> None:

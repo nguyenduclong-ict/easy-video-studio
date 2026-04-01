@@ -393,6 +393,21 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 ]}
               />
             </div>
+            <label className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-2 text-[10px] text-slate-300">
+              <span>{t("Auto-create captions from voice")}</span>
+              <input
+                type="checkbox"
+                checked={audioGenParams.generateCaptions}
+                onChange={(e) =>
+                  setAudioGenParams((prev) => ({
+                    ...prev,
+                    generateCaptions: e.target.checked,
+                  }))
+                }
+                disabled={isVoiceGenerating}
+                className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-blue-500 focus:ring-blue-500/40"
+              />
+            </label>
             <div className="space-y-0.5">
               <div className="flex items-center justify-between text-[8px] font-bold uppercase text-slate-500">
                 <span>{t("Pitch")}</span>

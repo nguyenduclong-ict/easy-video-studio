@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { pyApi } from "../../api";
 import { ratioStyles } from "../../constants";
@@ -92,11 +92,24 @@ function getTransitionStrength(
   if (!duration || duration <= 0) {
     return 1;
   }
-  if (edge === "start" && currentTime <= start + duration) {
-    return Math.max(0, Math.min(1, (currentTime - start) / duration));
+  if (edge === "start") {
+    const windowEnd = Math.min(start + duration, end);
+    const effectiveDuration = Math.max(windowEnd - start, 0.001);
+    if (currentTime >= start && currentTime <= windowEnd) {
+      return Math.max(
+        0,
+        Math.min(1, (currentTime - start) / effectiveDuration),
+      );
+    }
+    return 1;
   }
-  if (edge === "end" && currentTime >= end - duration) {
-    return Math.max(0, Math.min(1, (end - currentTime) / duration));
+  if (edge === "end") {
+    const windowStart = Math.max(end - duration, start);
+    const effectiveDuration = Math.max(end - windowStart, 0.001);
+    if (currentTime >= windowStart && currentTime <= end) {
+      return Math.max(0, Math.min(1, (end - currentTime) / effectiveDuration));
+    }
+    return 1;
   }
   return 1;
 }
@@ -110,11 +123,11 @@ function getVisualTransitionFactors(
   }
   let opacity = 1;
   let brightness = 1;
-  let translateXPct = 0;
-  const startTransition = visual.transitionStart;
-  const endTransition = visual.transitionEnd;
+  const translateXPct = 0;
+  const startTransition = normalizeTransition(visual.transitionStart);
+  const endTransition = normalizeTransition(visual.transitionEnd);
 
-  if (startTransition && typeof startTransition.duration === "number") {
+  if (startTransition) {
     const strength = getTransitionStrength(
       currentTime,
       visual.start,
@@ -125,14 +138,19 @@ function getVisualTransitionFactors(
     const transitionType = (startTransition.type ?? "").toLowerCase();
     if (transitionType === "fade") {
       brightness = Math.min(brightness, strength);
-    } else if (transitionType === "slide") {
-      translateXPct += -(1 - strength) * 100;
+    } else if (transitionType === "fadein" || transitionType === "fade-in") {
+      opacity = Math.min(opacity, strength);
+    } else if (
+      transitionType === "crossfade" ||
+      transitionType === "cross-fade"
+    ) {
+      opacity = Math.min(opacity, strength);
     } else {
       opacity = Math.min(opacity, strength);
     }
   }
 
-  if (endTransition && typeof endTransition.duration === "number") {
+  if (endTransition) {
     const strength = getTransitionStrength(
       currentTime,
       visual.start,
@@ -143,14 +161,44 @@ function getVisualTransitionFactors(
     const transitionType = (endTransition.type ?? "").toLowerCase();
     if (transitionType === "fade") {
       brightness = Math.min(brightness, strength);
-    } else if (transitionType === "slide") {
-      translateXPct += (1 - strength) * 100;
+    } else if (transitionType === "fadeout" || transitionType === "fade-out") {
+      opacity = Math.min(opacity, strength);
+    } else if (
+      transitionType === "crossfade" ||
+      transitionType === "cross-fade"
+    ) {
+      opacity = Math.min(opacity, strength);
     } else {
       opacity = Math.min(opacity, strength);
     }
   }
 
   return { opacity, brightness, translateXPct };
+}
+
+function normalizeTransition(
+  transition:
+    | ProjectElement["transitionStart"]
+    | ProjectElement["transitionEnd"]
+    | null
+    | undefined,
+) {
+  if (
+    !transition ||
+    typeof transition.duration !== "number" ||
+    transition.duration <= 0
+  ) {
+    return null;
+  }
+  const normalizedType = String(transition.type ?? "").toLowerCase();
+  return {
+    type: normalizedType,
+    duration: Math.max(0, transition.duration),
+  };
+}
+
+function isVisualActiveAtTime(visual: ProjectElement, currentTime: number) {
+  return currentTime >= visual.start && currentTime <= visual.end;
 }
 
 function setMediaCurrentTime(media: HTMLMediaElement, nextTime: number) {
@@ -235,19 +283,31 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
   const activeVisualContentRef = useRef<HTMLElement | null>(null);
   const activeImageRef = useRef<HTMLImageElement | null>(null);
 
-  const timelineTracks = project?.config?.timelineTracks ?? [];
-  const enabledTrackIds = new Set(
-    timelineTracks
-      .filter((track) => track.enabled !== false)
-      .map((track) => track.id),
+  const timelineTracks = useMemo(
+    () => project?.config?.timelineTracks ?? [],
+    [project?.config?.timelineTracks],
   );
-  const elements = Array.isArray(project?.elements)
-    ? project.elements.filter((element) =>
-        element.trackId
-          ? timelineTracks.length === 0 || enabledTrackIds.has(element.trackId)
-          : true,
-      )
-    : [];
+  const enabledTrackIds = useMemo(
+    () =>
+      new Set(
+        timelineTracks
+          .filter((track) => track.enabled !== false)
+          .map((track) => track.id),
+      ),
+    [timelineTracks],
+  );
+  const elements = useMemo(
+    () =>
+      Array.isArray(project?.elements)
+        ? project.elements.filter((element) =>
+            element.trackId
+              ? timelineTracks.length === 0 ||
+                enabledTrackIds.has(element.trackId)
+              : true,
+          )
+        : [],
+    [enabledTrackIds, project, timelineTracks],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -339,18 +399,16 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     return () => cancelAnimationFrame(syncFrame);
   }, [currentTime]);
 
-  const activeVideo = [...elements]
-    .reverse()
-    .find(
-      (el) =>
-        el.type === "video" && previewTime >= el.start && previewTime <= el.end,
-    );
-  const activeImage = [...elements]
-    .reverse()
-    .find(
-      (el) =>
-        el.type === "image" && previewTime >= el.start && previewTime <= el.end,
-    );
+  const visualElements = useMemo(
+    () => elements.filter((el) => el.type === "video" || el.type === "image"),
+    [elements],
+  );
+  const activeVisuals = visualElements.filter((el) =>
+    isVisualActiveAtTime(el, previewTime),
+  );
+  const activeVisual = [...activeVisuals].reverse()[0];
+  const activeVideo = activeVisual?.type === "video" ? activeVisual : undefined;
+  const activeImage = activeVisual?.type === "image" ? activeVisual : undefined;
   const activeCaption = elements.find(
     (el) =>
       el.type === "caption" && previewTime >= el.start && previewTime <= el.end,
@@ -382,9 +440,6 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
     : null;
   const captionPosition = getCaptionPosition(activeCaptionStyle?.position);
 
-  const activeVisual = activeVideo ?? activeImage;
-  const activeVisualPath =
-    project && activeVisual ? getElementAssetPath(project, activeVisual) : null;
   const activeDraftLayout =
     selectedIds.length > 0 &&
     draftLayout &&
@@ -392,40 +447,10 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
       draftLayout.elementId === activeVisual?.id)
       ? draftLayout
       : null;
-  const effectiveVisualLayout =
-    activeDraftLayout != null &&
-    activeVisual != null &&
-    activeDraftLayout.elementId === activeVisual.id
-      ? activeDraftLayout.layout
-      : activeVisual?.style?.layout;
-  const transitionFactors = getVisualTransitionFactors(
-    activeVisual,
-    previewTime,
-  );
-  const activeVisualEffects = activeVisual
-    ? getActiveEffectElementsAtTime(
-        getEffectElementsForVisual(elements, activeVisual),
-        previewTime,
-      )
-    : [];
-  const basePreviewStyle = composePreviewEffectStyle(
-    activeVisualEffects,
-    activeVisual ? previewTime - activeVisual.start : 0,
-  );
-  const visualStyle = {
-    ...basePreviewStyle,
-    transform:
-      Math.abs(transitionFactors.translateXPct) > 0.001
-        ? `${basePreviewStyle.transform ? `${basePreviewStyle.transform} ` : ""}translateX(${transitionFactors.translateXPct.toFixed(3)}%)`
-        : basePreviewStyle.transform,
-    opacity: transitionFactors.opacity,
-    filter:
-      transitionFactors.brightness < 0.999
-        ? `${basePreviewStyle.filter ? `${basePreviewStyle.filter} ` : ""}brightness(${transitionFactors.brightness.toFixed(4)})`
-        : basePreviewStyle.filter,
-  };
   const activeVideoMedia =
     activeVideo != null ? mediaElements[activeVideo.id] : undefined;
+  const activeImagePath =
+    project && activeImage ? getElementAssetPath(project, activeImage) : null;
 
   const mediaAspectRatio =
     activeVideoMedia instanceof HTMLVideoElement &&
@@ -441,26 +466,38 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
         setImageAspectRatio(naturalWidth / naturalHeight);
       }
     }
-  }, [activeImage?.id, activeVisualPath]);
+  }, [activeImage?.id, activeImagePath]);
 
   useEffect(() => {
-    if (isPlaying || !activeVideo) {
+    if (isPlaying) {
       return;
     }
-    const media = mediaElements[activeVideo.id];
-    if (!media) {
-      return;
+    for (const visual of activeVisuals) {
+      if (visual.type !== "video") {
+        continue;
+      }
+      const media = mediaElements[visual.id];
+      if (!media) {
+        continue;
+      }
+      const trimStart =
+        typeof visual.trimStart === "number" &&
+        Number.isFinite(visual.trimStart)
+          ? visual.trimStart
+          : 0;
+      const localTime = Math.max(
+        0,
+        Math.min(
+          previewTime - visual.start,
+          Math.max(visual.end - visual.start, 0),
+        ),
+      );
+      const expectedTime = trimStart + localTime;
+      if (Math.abs(media.currentTime - expectedTime) > 0.033) {
+        setMediaCurrentTime(media, expectedTime);
+      }
     }
-    const trimStart =
-      typeof activeVideo.trimStart === "number" &&
-      Number.isFinite(activeVideo.trimStart)
-        ? activeVideo.trimStart
-        : 0;
-    const expectedTime = trimStart + (previewTime - activeVideo.start);
-    if (Math.abs(media.currentTime - expectedTime) > 0.033) {
-      setMediaCurrentTime(media, expectedTime);
-    }
-  }, [activeVideo, isPlaying, mediaElements, previewTime]);
+  }, [activeVisuals, isPlaying, mediaElements, previewTime]);
 
   return (
     <div className="relative flex h-full min-h-0 w-full shrink-0 flex-col items-center overflow-hidden bg-slate-950 shadow-inner">
@@ -498,76 +535,133 @@ const PreviewPanel: React.FC<PreviewPanelProps> = ({
 
             <div className="absolute inset-0 overflow-hidden">
               <div className="relative flex h-full flex-1 bg-black">
-                {activeVideo &&
-                activeVisualPath &&
-                toMediaSrc(activeVisualPath, mediaServerInfo) ? (
-                  effectiveVisualLayout ? (
-                    <div
-                      ref={(ref) => {
-                        activeVisualContentRef.current = ref;
-                      }}
-                      className="absolute overflow-hidden"
-                      style={getLayoutBoxStyle(effectiveVisualLayout)}
-                    >
-                      <video
-                        ref={(ref) =>
-                          updateMediaRegistry(
-                            mediaElements,
-                            activeVideo.id,
-                            ref,
-                          )
+                {activeVisuals.length > 0 ? (
+                  activeVisuals.map((visual) => {
+                    const visualPath = getElementAssetPath(project, visual);
+                    const mediaSrc = toMediaSrc(visualPath, mediaServerInfo);
+                    if (!visualPath || !mediaSrc) {
+                      return null;
+                    }
+                    const isTopVisual = visual.id === activeVisual?.id;
+                    const visualLayout =
+                      activeDraftLayout != null &&
+                      isTopVisual &&
+                      activeVisual != null &&
+                      activeDraftLayout.elementId === activeVisual.id
+                        ? activeDraftLayout.layout
+                        : visual.style?.layout;
+                    const factors = getVisualTransitionFactors(
+                      visual,
+                      previewTime,
+                    );
+                    const visualEffects = getActiveEffectElementsAtTime(
+                      getEffectElementsForVisual(elements, visual),
+                      previewTime,
+                    );
+                    const baseStyle = composePreviewEffectStyle(
+                      visualEffects,
+                      previewTime - visual.start,
+                    );
+                    const layerStyle = {
+                      ...baseStyle,
+                      transform:
+                        Math.abs(factors.translateXPct) > 0.001
+                          ? `${baseStyle.transform ? `${baseStyle.transform} ` : ""}translateX(${factors.translateXPct.toFixed(3)}%)`
+                          : baseStyle.transform,
+                      opacity: factors.opacity,
+                      filter:
+                        factors.brightness < 0.999
+                          ? `${baseStyle.filter ? `${baseStyle.filter} ` : ""}brightness(${factors.brightness.toFixed(4)})`
+                          : baseStyle.filter,
+                    };
+                    if (visual.type === "video") {
+                      return visualLayout ? (
+                        <div
+                          key={visual.id}
+                          ref={
+                            isTopVisual
+                              ? (ref) => {
+                                  activeVisualContentRef.current = ref;
+                                }
+                              : undefined
+                          }
+                          className="absolute overflow-hidden"
+                          style={getLayoutBoxStyle(visualLayout)}
+                        >
+                          <video
+                            ref={(ref) =>
+                              updateMediaRegistry(mediaElements, visual.id, ref)
+                            }
+                            className="h-full w-full object-cover"
+                            muted={isMuted}
+                            playsInline
+                            src={mediaSrc}
+                            style={layerStyle}
+                          />
+                        </div>
+                      ) : (
+                        <video
+                          key={visual.id}
+                          ref={(ref) => {
+                            updateMediaRegistry(mediaElements, visual.id, ref);
+                            if (isTopVisual) {
+                              activeVisualContentRef.current = ref;
+                            }
+                          }}
+                          className="h-full w-full object-cover"
+                          muted={isMuted}
+                          playsInline
+                          src={mediaSrc}
+                          style={layerStyle}
+                        />
+                      );
+                    }
+
+                    return visualLayout ? (
+                      <div
+                        key={visual.id}
+                        ref={
+                          isTopVisual
+                            ? (ref) => {
+                                activeVisualContentRef.current = ref;
+                              }
+                            : undefined
                         }
-                        className="h-full w-full object-cover"
-                        muted={isMuted}
-                        playsInline
-                        src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                        style={visualStyle}
-                      />
-                    </div>
-                  ) : (
-                    <video
-                      ref={(ref) => {
-                        updateMediaRegistry(mediaElements, activeVideo.id, ref);
-                        activeVisualContentRef.current = ref;
-                      }}
-                      className="h-full w-full object-cover"
-                      muted={isMuted}
-                      playsInline
-                      src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                      style={visualStyle}
-                    />
-                  )
-                ) : activeImage &&
-                  activeVisualPath &&
-                  toMediaSrc(activeVisualPath, mediaServerInfo) ? (
-                  effectiveVisualLayout ? (
-                    <div
-                      ref={(ref) => {
-                        activeVisualContentRef.current = ref;
-                      }}
-                      className="absolute overflow-hidden"
-                      style={getLayoutBoxStyle(effectiveVisualLayout)}
-                    >
+                        className="absolute overflow-hidden"
+                        style={getLayoutBoxStyle(visualLayout)}
+                      >
+                        <img
+                          ref={
+                            isTopVisual
+                              ? (ref) => {
+                                  activeImageRef.current = ref;
+                                }
+                              : undefined
+                          }
+                          alt={visual.name ?? "scene"}
+                          className="h-full w-full animate-in object-fill fade-in"
+                          src={mediaSrc}
+                          style={layerStyle}
+                        />
+                      </div>
+                    ) : (
                       <img
-                        ref={activeImageRef}
-                        alt={activeImage.name ?? "scene"}
-                        className="h-full w-full animate-in object-fill fade-in"
-                        src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                        style={visualStyle}
+                        key={visual.id}
+                        ref={
+                          isTopVisual
+                            ? (ref) => {
+                                activeImageRef.current = ref;
+                                activeVisualContentRef.current = ref;
+                              }
+                            : undefined
+                        }
+                        alt={visual.name ?? "scene"}
+                        className="h-full w-full animate-in object-cover fade-in"
+                        src={mediaSrc}
+                        style={layerStyle}
                       />
-                    </div>
-                  ) : (
-                    <img
-                      ref={(ref) => {
-                        activeImageRef.current = ref;
-                        activeVisualContentRef.current = ref;
-                      }}
-                      alt={activeImage.name ?? "scene"}
-                      className="h-full w-full animate-in object-cover fade-in"
-                      src={toMediaSrc(activeVisualPath, mediaServerInfo)}
-                      style={visualStyle}
-                    />
-                  )
+                    );
+                  })
                 ) : (
                   <div
                     ref={(ref) => {

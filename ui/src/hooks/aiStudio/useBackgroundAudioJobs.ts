@@ -8,6 +8,7 @@ import {
   translateBackendEventError,
   translateBackendEventMessage,
 } from "../../utils/backendEvents";
+import { createDefaultCaptionStyle } from "../../utils/captions";
 import { pickEmptyTrackForKind } from "./shared";
 
 const EXTRACT_STAGE_MESSAGES: Record<string, string> = {
@@ -19,6 +20,38 @@ const EXTRACT_STAGE_MESSAGES: Record<string, string> = {
 const VOICE_STAGE_MESSAGES: Record<string, string> = {
   starting: "Preparing voice-over generation...",
   generating: "Generating voice-over file...",
+};
+
+type VoiceCaptionSegment = {
+  start: number;
+  end: number;
+  text: string;
+};
+
+const normalizeVoiceCaptions = (input: unknown): VoiceCaptionSegment[] => {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  return input
+    .map((item) => {
+      if (!item || typeof item !== "object") {
+        return null;
+      }
+      const rawStart = Number((item as { start?: unknown }).start);
+      const rawEnd = Number((item as { end?: unknown }).end);
+      const text = String((item as { text?: unknown }).text ?? "").trim();
+      if (!text || !Number.isFinite(rawStart)) {
+        return null;
+      }
+      const start = Math.max(0, rawStart);
+      const end = Number.isFinite(rawEnd) ? Math.max(start, rawEnd) : start;
+      return {
+        start,
+        end: end > start ? end : start + 0.01,
+        text,
+      };
+    })
+    .filter((item): item is VoiceCaptionSegment => item !== null);
 };
 
 interface UseBackgroundAudioJobsOptions {
@@ -201,11 +234,23 @@ export function useBackgroundAudioJobs({
       const duration = Number(detail.duration ?? 5) || 5;
       const insertTime = voiceInsertTimeRef.current;
       const insertVolume = voiceInsertVolumeRef.current;
+      const generatedCaptions = normalizeVoiceCaptions(detail.captions);
       applyProjectUpdate((prev) => {
-        const { trackId, timelineTracks } = pickEmptyTrackForKind(
-          prev,
-          "audio",
-        );
+        const { trackId: audioTrackId, timelineTracks: withAudioTrack } =
+          pickEmptyTrackForKind(prev, "audio");
+        const { trackId: captionTrackId, timelineTracks: withCaptionTrack } =
+          generatedCaptions.length > 0
+            ? pickEmptyTrackForKind(
+                {
+                  ...prev,
+                  config: {
+                    ...prev.config,
+                    timelineTracks: withAudioTrack,
+                  },
+                },
+                "caption",
+              )
+            : { trackId: "", timelineTracks: withAudioTrack };
         const newAudio: ProjectElement = {
           id: generateId("el"),
           type: "audio",
@@ -217,10 +262,22 @@ export function useBackgroundAudioJobs({
           trimStart: 0,
           trimEnd: duration,
           volume: insertVolume,
-          trackId,
+          trackId: audioTrackId,
           assetId: `asset-${generateId("tts")}`,
           url: voicePath,
         };
+        const captionElements: ProjectElement[] = generatedCaptions.map(
+          (segment) => ({
+            id: generateId("caption"),
+            type: "caption",
+            name: `Caption ${segment.start.toFixed(1)}s`,
+            text: segment.text,
+            start: insertTime + segment.start,
+            end: insertTime + segment.end,
+            trackId: captionTrackId,
+            style: createDefaultCaptionStyle(),
+          }),
+        );
         return {
           ...prev,
           assets: [
@@ -234,10 +291,10 @@ export function useBackgroundAudioJobs({
               sourceKey: `tts:${voicePath}`,
             } satisfies ProjectAsset,
           ],
-          elements: [...prev.elements, newAudio],
+          elements: [...prev.elements, newAudio, ...captionElements],
           config: {
             ...prev.config,
-            timelineTracks,
+            timelineTracks: withCaptionTrack,
           },
         };
       });
@@ -354,6 +411,7 @@ export function useBackgroundAudioJobs({
     speed: string,
     pitch: number,
     volume: number,
+    generateCaptions: boolean,
   ) {
     resetVoiceState();
     setIsVoiceGenerating(true);
@@ -366,6 +424,7 @@ export function useBackgroundAudioJobs({
       speed,
       pitch,
       projectPath ? `${projectPath}/assets/audio` : undefined,
+      generateCaptions,
     );
     if (!res.success || !res.jobId) {
       throw new Error(res.error ?? t("Voice generation failed"));

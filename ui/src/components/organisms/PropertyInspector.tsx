@@ -116,6 +116,20 @@ function formatAssetDuration(value: number | undefined) {
   return `${value.toFixed(2)}s`;
 }
 
+function normalizeTransitionTypeForUi(
+  type: string | null | undefined,
+  edge: "start" | "end",
+) {
+  const normalized = String(type ?? "none").toLowerCase();
+  if (normalized === "crossfade" || normalized === "cross-fade") {
+    return edge === "start" ? "fadein" : "fadeout";
+  }
+  if (normalized === "slide") {
+    return edge === "start" ? "fadein" : "fadeout";
+  }
+  return normalized;
+}
+
 function AssetInfoRow({
   label,
   value,
@@ -178,7 +192,8 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
     selectedElements.every((el) => el.type === "image" || el.type === "video");
   const transitionOptions = [
     { label: t("No transition"), value: "none" },
-    { label: "Slide", value: "slide" },
+    { label: t("Fade In"), value: "fadein" },
+    { label: t("Fade Out"), value: "fadeout" },
   ];
   const booleanOptions = [
     { label: t("On"), value: "true" },
@@ -240,12 +255,14 @@ const PropertyInspector: React.FC<PropertyInspectorProps> = ({
 
   const sharedTransitionStart = getSharedValue(
     selectedElements,
-    (element) => element.transitionStart?.type ?? "none",
+    (element) =>
+      normalizeTransitionTypeForUi(element.transitionStart?.type, "start"),
     "none",
   );
   const sharedTransitionEnd = getSharedValue(
     selectedElements,
-    (element) => element.transitionEnd?.type ?? "none",
+    (element) =>
+      normalizeTransitionTypeForUi(element.transitionEnd?.type, "end"),
     "none",
   );
   const sharedCaptionColor = getSharedValue(

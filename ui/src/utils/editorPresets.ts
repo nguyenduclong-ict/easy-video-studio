@@ -49,9 +49,15 @@ export const EFFECT_PRESETS: EffectPreset[] = [
 
 export const TRANSITION_PRESETS: TransitionPreset[] = [
   {
-    id: "transition-slide",
+    id: "transition-fadein",
     kind: "transition",
-    name: "Slide",
-    transition: { type: "slide", duration: 1 },
+    name: "Fade In",
+    transition: { type: "fadein", duration: 1 },
+  },
+  {
+    id: "transition-fadeout",
+    kind: "transition",
+    name: "Fade Out",
+    transition: { type: "fadeout", duration: 1 },
   },
 ];

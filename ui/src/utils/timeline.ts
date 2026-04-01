@@ -20,6 +20,7 @@ function normalizeDuration(value: unknown, fallback: number) {
 
 function normalizeTransitionConfig(
   value: unknown,
+  edge: "start" | "end",
 ): ElementTransition | null | undefined {
   if (value == null) {
     return value as null | undefined;
@@ -28,9 +29,15 @@ function normalizeTransitionConfig(
     return null;
   }
   const candidate = value as Record<string, unknown>;
-  const type = typeof candidate.type === "string" ? candidate.type : "";
+  let type =
+    typeof candidate.type === "string"
+      ? candidate.type.trim().toLowerCase()
+      : "";
   if (!type || type === "none") {
     return null;
+  }
+  if (type === "crossfade" || type === "cross-fade" || type === "slide") {
+    type = edge === "start" ? "fadein" : "fadeout";
   }
   return {
     type,
@@ -139,9 +146,9 @@ function normalizeElement(
     nextElement.originalDuration = nextElement.duration;
   }
   nextElement.transitionStart =
-    normalizeTransitionConfig(nextElement.transitionStart) ?? null;
+    normalizeTransitionConfig(nextElement.transitionStart, "start") ?? null;
   nextElement.transitionEnd =
-    normalizeTransitionConfig(nextElement.transitionEnd) ?? null;
+    normalizeTransitionConfig(nextElement.transitionEnd, "end") ?? null;
   delete nextElement.sourceStart;
   delete nextElement.sourceEnd;
   delete nextElement.transitionType;

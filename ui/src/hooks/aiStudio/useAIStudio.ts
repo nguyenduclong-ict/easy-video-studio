@@ -144,6 +144,7 @@ export function useAIStudio({
           audioGenParams.speed,
           audioGenParams.pitch,
           audioGenParams.volume,
+          audioGenParams.generateCaptions,
         );
         return;
       }

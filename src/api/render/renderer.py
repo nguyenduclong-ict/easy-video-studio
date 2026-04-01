@@ -7,7 +7,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Callable, cast
+from typing import Callable, Literal, cast
 
 import cv2
 import numpy as np
@@ -17,7 +17,6 @@ from proglog import ProgressBarLogger
 from .animations import (
     apply_frame_luma,
     apply_frame_opacity,
-    offset_to_pixels,
     resolve_visual_transition_factors,
 )
 from .caption import CaptionOverlay, build_caption_overlays
@@ -115,6 +114,7 @@ class ComposeMetrics:
 @dataclass
 class VisualSource:
     element_id: str
+    track_id: str | None
     source_type: str
     path: str
     start: float
@@ -131,7 +131,25 @@ class VisualSource:
     static_frame_cache: np.ndarray | None = None
 
     def active_at(self, timeline_time: float) -> bool:
-        return self.start <= timeline_time < self.end
+        start_duration = 0.0
+        end_duration = 0.0
+        if self.transition_start is not None:
+            try:
+                start_duration = max(
+                    float(self.transition_start.get("duration", 0.0) or 0.0), 0.0
+                )
+            except (TypeError, ValueError):
+                start_duration = 0.0
+        if self.transition_end is not None:
+            try:
+                end_duration = max(
+                    float(self.transition_end.get("duration", 0.0) or 0.0), 0.0
+                )
+            except (TypeError, ValueError):
+                end_duration = 0.0
+        return (
+            (self.start - start_duration) <= timeline_time < (self.end + end_duration)
+        )
 
 
 @dataclass
@@ -277,18 +295,51 @@ def _resolve_visual_timing(element: dict) -> tuple[float, float, float]:
     return (start, start + requested_duration, trim_start)
 
 
-def _resolve_transition_config(value: object) -> dict[str, str | float] | None:
+def _resolve_transition_config(
+    value: object, *, edge: Literal["start", "end"]
+) -> dict[str, str | float] | None:
     """Normalize transition configs that affect visual alpha/luma/position."""
     if not isinstance(value, dict):
         return None
     transition_type = str(value.get("type") or "").strip().lower()
     if transition_type in {"", "none"}:
         return None
+    if transition_type in {"crossfade", "cross-fade"}:
+        transition_type = "fadein" if edge == "start" else "fadeout"
+    elif transition_type == "slide":
+        transition_type = "fadein" if edge == "start" else "fadeout"
     raw_duration = value.get("duration")
     duration = float(raw_duration) if isinstance(raw_duration, (int, float)) else 0.0
     if duration <= 0:
         return None
     return {"type": transition_type, "duration": duration}
+
+
+def _pair_neighbor_transitions(visuals: list[VisualSource]) -> None:
+    """Mirror one-sided transitions across contiguous clips on the same track."""
+    timeline_tolerance = 1e-3
+    visuals_by_track: dict[str, list[VisualSource]] = {}
+    for visual in visuals:
+        track_key = visual.track_id or "__default__"
+        visuals_by_track.setdefault(track_key, []).append(visual)
+
+    for track_visuals in visuals_by_track.values():
+        ordered = sorted(track_visuals, key=lambda item: (item.start, item.z_index))
+        for index in range(len(ordered) - 1):
+            current = ordered[index]
+            following = ordered[index + 1]
+            if abs(current.end - following.start) > timeline_tolerance:
+                continue
+            if (
+                current.transition_end is None
+                and following.transition_start is not None
+            ):
+                current.transition_end = dict(following.transition_start)
+            elif (
+                current.transition_end is not None
+                and following.transition_start is None
+            ):
+                following.transition_start = dict(current.transition_end)
 
 
 def _build_visual_sources(
@@ -341,6 +392,11 @@ def _build_visual_sources(
         source_type = str(element.get("type"))
         source = VisualSource(
             element_id=str(element.get("id", f"visual-{index}")),
+            track_id=(
+                str(element.get("trackId"))
+                if isinstance(element.get("trackId"), str)
+                else None
+            ),
             source_type=source_type,
             path=resolved_path,
             start=start,
@@ -350,8 +406,14 @@ def _build_visual_sources(
             effects=effects,
             z_index=index,
             preview_scale=preview_scale,
-            transition_start=_resolve_transition_config(element.get("transitionStart")),
-            transition_end=_resolve_transition_config(element.get("transitionEnd")),
+            transition_start=_resolve_transition_config(
+                element.get("transitionStart"),
+                edge="start",
+            ),
+            transition_end=_resolve_transition_config(
+                element.get("transitionEnd"),
+                edge="end",
+            ),
         )
         if source_type == "image":
             image_started_at = time.perf_counter()
@@ -372,6 +434,7 @@ def _build_visual_sources(
         visuals.append(source)
 
     visuals.sort(key=lambda item: (item.start, item.z_index))
+    _pair_neighbor_transitions(visuals)
     return (
         visuals,
         closed_resources,
@@ -670,14 +733,11 @@ def _compose_canvas(scene: Scene, timeline_time: float) -> np.ndarray:
         )
         frame_to_blend = apply_frame_luma(frame, transition_factors.luma)
         frame_to_blend = apply_frame_opacity(frame_to_blend, transition_factors.opacity)
-        slide_offset_x = offset_to_pixels(
-            visual.layout["width"], transition_factors.slide_offset_ratio
-        )
         blend_started_at = time.perf_counter()
         alpha_blend_bgra(
             canvas,
             frame_to_blend,
-            visual.layout["x"] + slide_offset_x,
+            visual.layout["x"],
             visual.layout["y"],
         )
         blend_seconds = max(time.perf_counter() - blend_started_at, 0.0)

@@ -5,6 +5,7 @@ export interface AudioGenParams {
   speed: string;
   pitch: number;
   volume: number;
+  generateCaptions: boolean;
 }
 
 export interface CaptionParams {
@@ -62,6 +63,7 @@ export const defaultAudioGenParams: AudioGenParams = {
   speed: "1",
   pitch: 0,
   volume: 100,
+  generateCaptions: false,
 };
 
 export const defaultCaptionParams: CaptionParams = {
@@ -114,6 +116,10 @@ export function parseAiDefaults(rawDefaults: unknown) {
         typeof tts?.volume === "number" && Number.isFinite(tts.volume)
           ? clampNumber(tts.volume, 0, 150)
           : defaultAudioGenParams.volume,
+      generateCaptions:
+        typeof tts?.generateCaptions === "boolean"
+          ? tts.generateCaptions
+          : defaultAudioGenParams.generateCaptions,
     },
     captionParams: {
       language:
