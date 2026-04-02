@@ -103,20 +103,35 @@ def _caption_segments(
     start: float,
     end: float,
     effect_name: str | None,
-) -> list[tuple[float, float, str]]:
+) -> list[tuple[float, float, str, int | None]]:
     """Split a caption into timed segments, including word-by-word reveal mode."""
     if effect_name != "word-by-word":
-        return [(start, end, text)]
+        return [(start, end, text, None)]
     words = text.split()
     if len(words) <= 1:
-        return [(start, end, text)]
+        return [(start, end, text, None)]
     segment_duration = max((end - start) / len(words), 0.05)
-    segments: list[tuple[float, float, str]] = []
+    segments: list[tuple[float, float, str, int | None]] = []
     for index in range(len(words)):
         seg_start = start + index * segment_duration
         seg_end = end if index == len(words) - 1 else seg_start + segment_duration
-        segments.append((seg_start, seg_end, " ".join(words[: index + 1])))
+        segments.append((seg_start, seg_end, text, index + 1))
     return segments
+
+
+def _visible_line_text(
+    line: str, remaining_words: int | None
+) -> tuple[str, int | None]:
+    if remaining_words is None:
+        return line, None
+    words = line.split()
+    if not words:
+        return "", remaining_words
+    if remaining_words <= 0:
+        return "", 0
+    visible_words = words[:remaining_words]
+    next_remaining = max(remaining_words - len(visible_words), 0)
+    return " ".join(visible_words), next_remaining
 
 
 def _resolve_caption_position(
@@ -159,9 +174,10 @@ def _resolve_caption_position(
             max(target_width - overlay_width - outer_padding_x, 0),
             max((target_height - overlay_height) // 2, 0),
         )
+    preview_bottom_top = int(round(target_height * (2.0 / 3.0)))
     return (
         max((target_width - overlay_width) // 2, 0),
-        max(target_height - overlay_height - max(outer_padding_y, 56), 0),
+        max(min(preview_bottom_top, target_height - 1), 0),
     )
 
 
@@ -183,6 +199,7 @@ def _render_caption_image(
     text: str,
     style: dict,
     target_resolution: tuple[int, int],
+    visible_word_count: int | None = None,
 ) -> tuple[np.ndarray, tuple[int, int]]:
     """Raster one caption segment into a BGRA bitmap and its target position."""
     metrics = preview_stage_metrics(target_resolution)
@@ -294,6 +311,7 @@ def _render_caption_image(
         )
 
     cursor_y = 6 + baseline
+    remaining_words = visible_word_count
     for line, line_width in zip(lines, line_widths, strict=False):
         line_box_width = line_width + background_padding_x * 2
         line_box_height = line_height + background_padding_y * 2
@@ -317,17 +335,21 @@ def _render_caption_image(
                 background_radius,
                 background_paint,
             )
+        visible_line, remaining_words = _visible_line_text(line, remaining_words)
+        if not visible_line:
+            cursor_y += line_height + line_gap
+            continue
         if shadow_enabled:
             canvas.drawString(
-                line,
+                visible_line,
                 text_x + shadow_offset_x,
                 float(cursor_y + shadow_offset_y),
                 font,
                 shadow_paint,
             )
         if stroke_enabled and stroke_width > 0:
-            canvas.drawString(line, text_x, float(cursor_y), font, stroke_paint)
-        canvas.drawString(line, text_x, float(cursor_y), font, fill_paint)
+            canvas.drawString(visible_line, text_x, float(cursor_y), font, stroke_paint)
+        canvas.drawString(visible_line, text_x, float(cursor_y), font, fill_paint)
         cursor_y += line_height + line_gap
 
     overlay_rgba = np.array(surface.makeImageSnapshot().toarray(), dtype=np.uint8)
@@ -357,13 +379,18 @@ def build_caption_overlays(
     text_effect = style.get("textEffect")
 
     overlays: list[CaptionOverlay] = []
-    for seg_start, seg_end, seg_text in _caption_segments(
+    for seg_start, seg_end, seg_text, seg_visible_word_count in _caption_segments(
         text.strip(),
         start,
         end,
         text_effect if isinstance(text_effect, str) else None,
     ):
-        image, position = _render_caption_image(seg_text, style, target_resolution)
+        image, position = _render_caption_image(
+            seg_text,
+            style,
+            target_resolution,
+            visible_word_count=seg_visible_word_count,
+        )
         overlays.append(
             CaptionOverlay(
                 image=image,

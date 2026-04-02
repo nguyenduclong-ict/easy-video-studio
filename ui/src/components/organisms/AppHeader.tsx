@@ -10,6 +10,7 @@ import {
   Mic2,
   RefreshCw,
   Redo2,
+  Scissors,
   Save,
   Settings2,
   Undo2,
@@ -262,6 +263,15 @@ const AppHeader: React.FC<AppHeaderProps> = ({ aiMenuRef, projectMenuRef }) => {
                   onClick={() =>
                     openAiFeature
                       ? runAiAction(() => openAiFeature("voice"))
+                      : undefined
+                  }
+                />
+                <MenuActionItem
+                  icon={Scissors}
+                  label={t("Split Captions")}
+                  onClick={() =>
+                    openAiFeature
+                      ? runAiAction(() => openAiFeature("caption_split"))
                       : undefined
                   }
                 />

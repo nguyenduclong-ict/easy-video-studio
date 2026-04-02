@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { FileAudio, LoaderCircle, MessageSquare, Mic2 } from "lucide-react";
+import {
+  FileAudio,
+  LoaderCircle,
+  MessageSquare,
+  Mic2,
+  Scissors,
+} from "lucide-react";
 import { pyApi } from "../../api";
 import { AppSelect, Button, ModalFrame, Select } from "../atoms";
 import { PromptSection } from "../molecules";
@@ -8,6 +14,7 @@ import type {
   AiFeature,
   AudioGenParams,
   CaptionParams,
+  CaptionSplitParams,
 } from "../../hooks/aiStudio/appShared";
 import { useI18n } from "../../i18n";
 
@@ -15,10 +22,15 @@ interface AIStudioModalProps {
   activeFeature: AiFeature | null;
   onRequestClose: () => void;
   isAudioSelected: boolean;
+  isCaptionSelection: boolean;
   audioGenParams: AudioGenParams;
   setAudioGenParams: React.Dispatch<React.SetStateAction<AudioGenParams>>;
   captionParams: CaptionParams;
   setCaptionParams: React.Dispatch<React.SetStateAction<CaptionParams>>;
+  captionSplitParams: CaptionSplitParams;
+  setCaptionSplitParams: React.Dispatch<
+    React.SetStateAction<CaptionSplitParams>
+  >;
   onAITask: (task: AiFeature) => void;
   extractSourcePath: string;
   extractSourceName: string;
@@ -68,10 +80,13 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
   activeFeature,
   onRequestClose,
   isAudioSelected,
+  isCaptionSelection,
   audioGenParams,
   setAudioGenParams,
   captionParams,
   setCaptionParams,
+  captionSplitParams,
+  setCaptionSplitParams,
   onAITask,
   extractSourcePath,
   extractSourceName,
@@ -153,6 +168,11 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
       icon: Mic2,
       title: t("Generate Voice-over"),
       width: "w-[440px]",
+    },
+    caption_split: {
+      icon: Scissors,
+      title: t("Split Captions"),
+      width: "w-[420px]",
     },
   };
 
@@ -470,6 +490,68 @@ const AIStudioModal: React.FC<AIStudioModalProps> = ({
                 {ttsVoiceLoadError}
               </div>
             ) : null}
+          </PromptSection>
+        ) : null}
+
+        {activeFeature === "caption_split" ? (
+          <PromptSection
+            accentClass="border-l-cyan-500/50"
+            title={t("Split Captions")}
+            icon={<Scissors size={14} className="text-cyan-300" />}
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => onAITask("caption_split")}
+                disabled={!isCaptionSelection}
+              >
+                {t("Run")}
+              </Button>
+            }
+          >
+            {!isCaptionSelection ? (
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-[10px] text-amber-200">
+                {t("Select one or more caption items first.")}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="ml-1 text-[8px] font-bold tracking-widest text-slate-500">
+                  {t("Max words")}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={captionSplitParams.maxWords}
+                  onChange={(e) =>
+                    setCaptionSplitParams((prev) => ({
+                      ...prev,
+                      maxWords: Number.parseInt(e.target.value, 10) || 1,
+                    }))
+                  }
+                  className="w-full rounded border border-slate-800 bg-[#020617] px-2.5 py-1.5 text-[10px] text-slate-300 outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="ml-1 text-[8px] font-bold tracking-widest text-slate-500">
+                  {t("Max chars")}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={300}
+                  value={captionSplitParams.maxChars}
+                  onChange={(e) =>
+                    setCaptionSplitParams((prev) => ({
+                      ...prev,
+                      maxChars: Number.parseInt(e.target.value, 10) || 1,
+                    }))
+                  }
+                  className="w-full rounded border border-slate-800 bg-[#020617] px-2.5 py-1.5 text-[10px] text-slate-300 outline-none"
+                />
+              </div>
+            </div>
           </PromptSection>
         ) : null}
       </div>

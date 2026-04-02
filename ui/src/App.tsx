@@ -668,10 +668,13 @@ const App = () => {
         activeFeature={aiStudio.activeAiFeature}
         onRequestClose={aiStudio.requestCloseAiFeature}
         isAudioSelected={aiStudio.isAudioSelected}
+        isCaptionSelection={aiStudio.isCaptionSelection}
         audioGenParams={settings.audioGenParams}
         setAudioGenParams={settings.setAudioGenParams}
         captionParams={settings.captionParams}
         setCaptionParams={settings.setCaptionParams}
+        captionSplitParams={aiStudio.captionSplitParams}
+        setCaptionSplitParams={aiStudio.setCaptionSplitParams}
         onAITask={aiStudio.handleAITask}
         extractSourcePath={aiStudio.extractSourcePath}
         extractSourceName={aiStudio.extractSourceName}

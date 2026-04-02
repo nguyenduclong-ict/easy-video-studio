@@ -13,7 +13,13 @@ import { createDefaultCaptionStyle } from "../../utils/captions";
 import { getElementAssetPath } from "../../utils/projectAssets";
 import { pickEmptyTrackForKind } from "./shared";
 import { useBackgroundAudioJobs } from "./useBackgroundAudioJobs";
-import type { AiFeature, AudioGenParams, CaptionParams } from "./appShared";
+import {
+  defaultCaptionSplitParams,
+  type AiFeature,
+  type AudioGenParams,
+  type CaptionParams,
+  type CaptionSplitParams,
+} from "./appShared";
 
 interface UseAIStudioOptions {
   applyProjectUpdate: (
@@ -63,6 +69,17 @@ export function useAIStudio({
     () => selectedIds.length === 1 && selectedElementData?.type === "audio",
     [selectedElementData, selectedIds],
   );
+  const selectedCaptionElements = useMemo(
+    () =>
+      (project?.elements ?? []).filter(
+        (element) =>
+          selectedIds.includes(element.id) && element.type === "caption",
+      ),
+    [project?.elements, selectedIds],
+  );
+  const isCaptionSelection = selectedCaptionElements.length > 0;
+  const [captionSplitParams, setCaptionSplitParams] =
+    useState<CaptionSplitParams>(defaultCaptionSplitParams);
 
   const {
     cancelExtractTask,
@@ -129,7 +146,7 @@ export function useAIStudio({
     }
 
     setAiTaskError(null);
-    setIsProcessingAI(task === "caption");
+    setIsProcessingAI(task === "caption" || task === "caption_split");
 
     try {
       if (task === "voice") {
@@ -160,6 +177,71 @@ export function useAIStudio({
           captionParams.language,
           captionParams.model,
         );
+        return;
+      }
+      if (task === "caption_split") {
+        if (!selectedCaptionElements.length) {
+          throw new Error(t("Select one or more caption items first."));
+        }
+
+        const maxWords = Math.max(
+          1,
+          Math.round(Number(captionSplitParams.maxWords) || 0),
+        );
+        const maxChars = Math.max(
+          1,
+          Math.round(Number(captionSplitParams.maxChars) || 0),
+        );
+
+        const captionResults = await Promise.all(
+          selectedCaptionElements.map(async (caption) => {
+            const sourceText = String(caption.text ?? "").trim();
+            if (!sourceText) {
+              return [caption] satisfies ProjectElement[];
+            }
+            const splitRes = await pyApi.splitCaptions(
+              [{ start: caption.start, end: caption.end, text: sourceText }],
+              maxWords,
+              maxChars,
+            );
+            if (!splitRes.success || !Array.isArray(splitRes.captions)) {
+              throw new Error(splitRes.error ?? t("Caption generation failed"));
+            }
+            const nextCaptionParts: ProjectElement[] = [];
+            splitRes.captions.forEach((segment, index) => {
+              const text = String(segment.text ?? "").trim();
+              if (!text) {
+                return;
+              }
+              nextCaptionParts.push({
+                ...caption,
+                id: generateId("caption"),
+                name:
+                  index === 0
+                    ? caption.name
+                    : `Caption ${Math.max(segment.start, 0).toFixed(1)}s`,
+                start: Math.max(segment.start, 0),
+                end: Math.max(segment.end, segment.start + 0.001),
+                text,
+                style: caption.style ?? createDefaultCaptionStyle(),
+              });
+            });
+            return nextCaptionParts;
+          }),
+        );
+
+        const replacementElements = captionResults.flat();
+        const selectedCaptionIds = new Set(
+          selectedCaptionElements.map((item) => item.id),
+        );
+        applyProjectUpdate((prev) => ({
+          ...prev,
+          elements: [
+            ...prev.elements.filter((item) => !selectedCaptionIds.has(item.id)),
+            ...replacementElements,
+          ],
+        }));
+        closeAiFeature();
         return;
       }
 
@@ -222,6 +304,9 @@ export function useAIStudio({
       if (task === "caption") {
         resetCaptionGenerationState();
       }
+      if (task === "caption_split") {
+        resetCaptionGenerationState();
+      }
       const message = err instanceof Error ? err.message : String(err);
       setAiTaskError(message);
       alert(message);
@@ -243,6 +328,7 @@ export function useAIStudio({
     handleAITask,
     handleSelectExtractSource,
     isAudioSelected,
+    isCaptionSelection,
     isCaptionGenerating,
     isExtractRunning,
     isProcessingAI,
@@ -252,6 +338,8 @@ export function useAIStudio({
     setAiTaskError,
     setAudioGenParams,
     setCaptionParams,
+    captionSplitParams,
+    setCaptionSplitParams,
     voiceStatusMessage,
   };
 }

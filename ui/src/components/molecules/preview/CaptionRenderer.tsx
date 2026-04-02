@@ -55,7 +55,9 @@ function renderWordByWordTokens(text: string, visibleWordCount: number | null) {
     return (
       <span
         key={`word-${index}`}
-        style={{ opacity: wordIndex > visibleWordCount ? 0 : 1 }}
+        style={{
+          visibility: wordIndex > visibleWordCount ? "hidden" : "visible",
+        }}
       >
         {token.value}
       </span>
@@ -224,7 +226,7 @@ export default function CaptionRenderer({
       className="pointer-events-none absolute inset-0 z-20 flex px-4 py-6"
       style={outerStyle}
     >
-      <div ref={contentRef}>
+      <div ref={contentRef} className="flex w-full justify-center">
         {backgroundMode === "per-line" ? (
           <div
             style={{

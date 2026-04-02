@@ -285,6 +285,16 @@ declare global {
           count?: number;
           error?: string;
         }>;
+        split_captions(
+          captions: string,
+          maxWords?: number,
+          maxChars?: number,
+        ): Promise<{
+          success: boolean;
+          captions?: Array<{ start: number; end: number; text: string }>;
+          splitCount?: number;
+          error?: string;
+        }>;
       };
     };
   }
@@ -396,6 +406,17 @@ export const pyApi = {
     captions: Array<{ start: number; end: number; text: string }>,
   ) {
     return await getBridgeApi().export_srt(JSON.stringify(captions));
+  },
+  async splitCaptions(
+    captions: Array<{ start: number; end: number; text: string }>,
+    maxWords = 10,
+    maxChars = 72,
+  ) {
+    return await getBridgeApi().split_captions(
+      JSON.stringify(captions),
+      maxWords,
+      maxChars,
+    );
   },
   async selectSourceVideo() {
     return await getBridgeApi().select_source_video();

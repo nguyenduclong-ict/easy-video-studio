@@ -80,6 +80,170 @@ def parse_srt_file(path: str) -> dict[str, Any]:
     return parse_srt_text(content)
 
 
+def _normalize_text(text: str) -> str:
+    return " ".join(text.split()).strip()
+
+
+def _split_by_punctuation(text: str, split_on_comma: bool) -> list[str]:
+    normalized = _normalize_text(text)
+    if not normalized:
+        return []
+    if not split_on_comma:
+        return [normalized]
+    parts = re.split(r"([,;:])", normalized)
+    chunks: list[str] = []
+    cursor = ""
+    for part in parts:
+        if not part:
+            continue
+        if part in {",", ";", ":"}:
+            cursor = f"{cursor}{part}".strip()
+            if cursor:
+                chunks.append(cursor)
+            cursor = ""
+            continue
+        if cursor:
+            cursor = f"{cursor} {part}".strip()
+        else:
+            cursor = part.strip()
+    if cursor:
+        chunks.append(cursor)
+    return [chunk for chunk in chunks if chunk]
+
+
+def _split_chunk_by_limits(chunk: str, max_words: int, max_chars: int) -> list[str]:
+    words = [word for word in chunk.split() if word]
+    if not words:
+        return []
+    if max_words <= 0:
+        max_words = 10
+    if max_chars <= 0:
+        max_chars = 72
+
+    segments: list[str] = []
+    cursor: list[str] = []
+    for word in words:
+        candidate = " ".join(cursor + [word]).strip()
+        over_word_limit = len(cursor) >= max_words
+        over_char_limit = len(candidate) > max_chars and len(cursor) > 0
+        if over_word_limit or over_char_limit:
+            segments.append(" ".join(cursor).strip())
+            cursor = [word]
+            continue
+        cursor.append(word)
+    if cursor:
+        segments.append(" ".join(cursor).strip())
+    return [segment for segment in segments if segment]
+
+
+def _split_caption_text(
+    text: str, *, max_words: int, max_chars: int, split_on_comma: bool
+) -> list[str]:
+    chunks: list[str] = []
+    for piece in _split_by_punctuation(text, split_on_comma):
+        chunks.extend(
+            _split_chunk_by_limits(piece, max_words=max_words, max_chars=max_chars)
+        )
+    return [chunk for chunk in chunks if chunk]
+
+
+def split_captions(
+    captions: list[dict[str, Any]],
+    *,
+    max_words: int = 10,
+    max_chars: int = 72,
+    split_on_comma: bool = True,
+) -> dict[str, Any]:
+    if not isinstance(captions, list):
+        return {"success": False, "error": "Invalid captions payload"}
+
+    rebuilt: list[dict[str, Any]] = []
+    split_count = 0
+    for item in captions:
+        if not isinstance(item, dict):
+            continue
+
+        timeline = item.get("timeline")
+        start_raw = item.get("start")
+        end_raw = item.get("end")
+        if isinstance(timeline, dict):
+            start_raw = timeline.get("start", start_raw)
+            end_raw = timeline.get("end", end_raw)
+
+        try:
+            start = float(start_raw or 0)
+            end = float(end_raw or start)
+        except (TypeError, ValueError):
+            continue
+        if end <= start:
+            end = start + 0.001
+
+        content = item.get("text")
+        if content is None:
+            content = item.get("content")
+        content_value = str(content or "").strip()
+        parts = _split_caption_text(
+            content_value,
+            max_words=max_words,
+            max_chars=max_chars,
+            split_on_comma=split_on_comma,
+        )
+        if not parts:
+            continue
+
+        if len(parts) == 1:
+            rebuilt.append(
+                {
+                    "start": round(start, 3),
+                    "end": round(end, 3),
+                    "text": _normalize_text(parts[0]),
+                }
+            )
+            continue
+
+        split_count += len(parts) - 1
+        total_weight = sum(max(len(part), 1) for part in parts)
+        duration = end - start
+        cursor = start
+        for index, part in enumerate(parts):
+            if index == len(parts) - 1:
+                part_end = end
+            else:
+                ratio = max(len(part), 1) / total_weight
+                part_end = cursor + duration * ratio
+            rebuilt.append(
+                {
+                    "start": round(cursor, 3),
+                    "end": round(part_end, 3),
+                    "text": _normalize_text(part),
+                }
+            )
+            cursor = part_end
+
+    if not rebuilt:
+        return {"success": False, "error": "No valid captions to split"}
+
+    normalized: list[dict[str, Any]] = []
+    for item in rebuilt:
+        start = float(item.get("start", 0) or 0)
+        end = float(item.get("end", start) or start)
+        if end <= start:
+            end = start + 0.001
+        normalized.append(
+            {
+                "start": round(start, 3),
+                "end": round(end, 3),
+                "text": _normalize_text(str(item.get("text", ""))),
+            }
+        )
+
+    return {
+        "success": True,
+        "captions": normalized,
+        "splitCount": split_count,
+    }
+
+
 def _seconds_to_timestamp(value: float) -> str:
     total_milliseconds = max(0, int(round(value * 1000)))
     hours = total_milliseconds // 3_600_000

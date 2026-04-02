@@ -1114,6 +1114,25 @@ class Api:
         except Exception as exc:
             return {"success": False, "error": str(exc)}
 
+    def split_captions(
+        self,
+        captions_json: str,
+        max_words: int = 10,
+        max_chars: int = 72,
+    ):
+        try:
+            captions = json.loads(captions_json)
+            if not isinstance(captions, list):
+                return {"success": False, "error": "Invalid captions payload"}
+            return subtitles.split_captions(
+                captions,
+                max_words=int(max_words),
+                max_chars=int(max_chars),
+                split_on_comma=True,
+            )
+        except Exception as exc:
+            return {"success": False, "error": str(exc)}
+
     def open_folder(self, path: str):
         if not path:
             return {"success": False, "error": "Path is empty"}

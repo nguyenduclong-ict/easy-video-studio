@@ -13,6 +13,11 @@ export interface CaptionParams {
   model: string;
 }
 
+export interface CaptionSplitParams {
+  maxWords: number;
+  maxChars: number;
+}
+
 export interface EditorLayoutSettings {
   sidebarWidth: number;
   inspectorWidth: number;
@@ -24,7 +29,7 @@ export interface ExportDefaults {
 
 export type UiLanguage = "en" | "vi";
 
-export type AiFeature = "extract" | "caption" | "voice";
+export type AiFeature = "extract" | "caption" | "voice" | "caption_split";
 
 export interface DragPreviewState {
   trackId: string | null;
@@ -69,6 +74,11 @@ export const defaultAudioGenParams: AudioGenParams = {
 export const defaultCaptionParams: CaptionParams = {
   language: "vi-VN",
   model: "small",
+};
+
+export const defaultCaptionSplitParams: CaptionSplitParams = {
+  maxWords: 10,
+  maxChars: 72,
 };
 
 export const defaultEditorLayout: EditorLayoutSettings = {
