@@ -3,13 +3,17 @@ from __future__ import annotations
 import math
 
 
+def _number_param(params: dict, key: str, default: float) -> float:
+    value = params.get(key)
+    if isinstance(value, (int, float)):
+        return float(value)
+    return default
+
+
 def padding(effect: dict, preview_scale: float) -> tuple[int, int]:
-    amplitude_x = abs(
-        float(effect.get("params", {}).get("amplitudeX", 12.0) or 12.0) * preview_scale
-    )
-    amplitude_y = abs(
-        float(effect.get("params", {}).get("amplitudeY", 8.0) or 8.0) * preview_scale
-    )
+    params = effect.get("params", {})
+    amplitude_x = abs(_number_param(params, "amplitudeX", 12.0) * preview_scale)
+    amplitude_y = abs(_number_param(params, "amplitudeY", 8.0) * preview_scale)
     return (int(math.ceil(amplitude_x)) + 8, int(math.ceil(amplitude_y)) + 8)
 
 
@@ -21,9 +25,9 @@ def offset(
     effect: dict, effect_time: float, preview_scale: float
 ) -> tuple[float, float]:
     params = effect.get("params", {})
-    amplitude_x = float(params.get("amplitudeX", 12.0) or 12.0) * preview_scale
-    amplitude_y = float(params.get("amplitudeY", 8.0) or 8.0) * preview_scale
-    speed = float(params.get("speed", 1.4) or 1.4)
+    amplitude_x = _number_param(params, "amplitudeX", 12.0) * preview_scale
+    amplitude_y = _number_param(params, "amplitudeY", 8.0) * preview_scale
+    speed = _number_param(params, "speed", 1.4)
     return (
         math.sin(effect_time * speed * 2.0 * math.pi) * amplitude_x,
         math.cos(effect_time * speed * 2.0 * math.pi) * amplitude_y,

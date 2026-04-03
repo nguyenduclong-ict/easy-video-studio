@@ -4,7 +4,6 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-import cv2
 import numpy as np
 import skia  # type: ignore[import-not-found]
 
@@ -352,8 +351,9 @@ def _render_caption_image(
         canvas.drawString(visible_line, text_x, float(cursor_y), font, fill_paint)
         cursor_y += line_height + line_gap
 
-    overlay_rgba = np.array(surface.makeImageSnapshot().toarray(), dtype=np.uint8)
-    overlay_bgra = cv2.cvtColor(overlay_rgba, cv2.COLOR_RGBA2BGRA)
+    # skia-python snapshot pixels already arrive in BGRA order, which matches
+    # the OpenCV compositor. Converting again swaps red/blue channels.
+    overlay_bgra = np.array(surface.makeImageSnapshot().toarray(), dtype=np.uint8)
     position = _resolve_caption_position(
         style,
         (overlay_width, overlay_height),

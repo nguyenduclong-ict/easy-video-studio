@@ -13,6 +13,7 @@ from src.core.env import PROJECTS_DIR, RECENT_PROJECTS_PATH
 
 TrackKind = Literal["visual", "audio", "caption", "effect", None]
 DEFAULT_TRANSITION_DURATION = 1.0
+PROJECT_FILE_TYPE = "easy-video-editor"
 
 
 def _slugify_name(name: str) -> str:
@@ -413,6 +414,7 @@ def _normalize_timeline_state(data: Dict[str, Any]) -> Dict[str, Any]:
 
 def _ensure_project_payload(data: Dict[str, Any]) -> Dict[str, Any]:
     payload = _normalize_timeline_state(data)
+    payload["type"] = PROJECT_FILE_TYPE
     payload.pop("sourceVideo", None)
     payload.pop("sourceVideoPath", None)
     return payload
@@ -452,6 +454,13 @@ def load_project(path: str):
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
+
+        if not isinstance(data, dict):
+            raise ValueError("Invalid project payload")
+        if data.get("type") != PROJECT_FILE_TYPE:
+            raise ValueError(
+                f"Invalid project file: expected type '{PROJECT_FILE_TYPE}'"
+            )
 
         final_data = _ensure_project_payload(data)
         return {"success": True, "data": final_data}
